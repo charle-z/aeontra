@@ -285,7 +285,7 @@ description carries only a versioned compact observation envelope capped at 255 
 revision, request ID, target, recovery target, state, phase, deployment ID, one reason from the
 fixed transition dictionary and update time. Live domains and facade upstream are read directly
 from the managed applications instead of being duplicated in that envelope. New workers publish
-`mcp-fdc:v2`; readers retain strict compatibility with the previous `v1` JSON description.
+`mcp-fdc-v3` delimited metadata; readers retain the previous `v1` and `v2` JSON descriptions.
 Unknown fields, reason codes, identifiers, trailing data or oversized envelopes fail closed.
 Publication failures preserve only an enumerated safe cause such as request build, private
 gateway transport, response read, HTTP or decode failure; no response body, token or URL is

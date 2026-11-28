@@ -37,6 +37,9 @@ func TestCompactPublishedStatusRoundTripFitsDescriptionLimit(t *testing.T) {
 		if len(description) > maxPublishedStatusDescriptionLen {
 			t.Fatalf("description length=%d max=%d: %s", len(description), maxPublishedStatusDescriptionLen, description)
 		}
+		if strings.ContainsAny(description, "{}:") {
+			t.Fatalf("Coolify 4.7.9 rejects the published description: %q", description)
+		}
 		if !strings.HasPrefix(description, compactStatusDescriptionPrefix) {
 			t.Fatalf("unexpected prefix: %q", description)
 		}
@@ -97,6 +100,46 @@ func TestCompactPublishedReasonsRoundTripFixedContract(t *testing.T) {
 	for _, reason := range []string{"unknown", "complete_failed", "topology_invalid_unknown"} {
 		if _, err := encodePublishedReason(reason); err == nil {
 			t.Fatalf("unknown reason accepted: %q", reason)
+		}
+	}
+}
+
+func TestPublishedStatusRetainsLegacyCompactJSON(t *testing.T) {
+	envelope := compactPublishedStatus{Revision: 1, RequestID: strings.Repeat("a", 43), Target: "c", State: "q", UpdatedAt: 1234}
+	data, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, present, err := DecodePublishedStatus(legacyCompactStatusPrefix + string(data))
+	if err != nil || !present || decoded.Target != TargetCutover || decoded.State != StateQueued || decoded.RequestID != envelope.RequestID {
+		t.Fatalf("legacy status=%+v present=%t err=%v", decoded, present, err)
+	}
+	if _, present, err := DecodePublishedStatus(legacyCompactStatusPrefix + strings.TrimSuffix(string(data), "}") + `,"extra":true}`); !present || err == nil {
+		t.Fatal("legacy unknown fields accepted")
+	}
+}
+
+func TestDelimitedPublishedStatusRejectsNoncanonicalFields(t *testing.T) {
+	description, err := encodePublishedStatus(Status{SchemaVersion: 1, Revision: 1, RequestID: strings.Repeat("a", 43), Target: TargetCutover, State: StateQueued, UpdatedAt: time.Unix(1234, 0).UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidCases := []string{
+		strings.Replace(description, "1/", "01/", 1),
+		description + "/extra",
+		strings.TrimSuffix(description, "1234") + "+1234",
+		strings.Replace(description, strings.Repeat("a", 43), " "+strings.Repeat("a", 43), 1),
+		"mcp-fdc-v9 " + strings.TrimPrefix(description, compactStatusDescriptionPrefix),
+	}
+	baseFields := strings.Split(strings.TrimPrefix(description, compactStatusDescriptionPrefix), "/")
+	for _, index := range []int{2, 4, 5, 7} {
+		fields := append([]string(nil), baseFields...)
+		fields[index] = "unknown"
+		invalidCases = append(invalidCases, compactStatusDescriptionPrefix+strings.Join(fields, "/"))
+	}
+	for _, invalid := range invalidCases {
+		if _, present, err := DecodePublishedStatus(invalid); !present || err == nil {
+			t.Fatalf("invalid encoding accepted: %q", invalid)
 		}
 	}
 }
@@ -187,10 +230,10 @@ func TestDecodePublishedStatusRetainsLegacyV1Compatibility(t *testing.T) {
 func TestDecodeCompactPublishedStatusRejectsUnknownOrOversizedData(t *testing.T) {
 	t.Parallel()
 	cases := []string{
-		compactStatusDescriptionPrefix + `{"r":1,"q":"` + strings.Repeat("a", 43) + `","t":"c","s":"q","u":1785630000,"unknown":true}`,
-		compactStatusDescriptionPrefix + `{"r":1,"q":"` + strings.Repeat("a", 43) + `","t":"x","s":"q","u":1785630000}`,
-		compactStatusDescriptionPrefix + `{"r":1,"q":"` + strings.Repeat("a", 43) + `","t":"c","s":"q","x":"unknown","u":1785630000}`,
-		compactStatusDescriptionPrefix + `{"r":1,"q":"` + strings.Repeat("a", 43) + `","t":"c","s":"q","u":1785630000}{}`,
+		legacyCompactStatusPrefix + `{"r":1,"q":"` + strings.Repeat("a", 43) + `","t":"c","s":"q","u":1785630000,"unknown":true}`,
+		legacyCompactStatusPrefix + `{"r":1,"q":"` + strings.Repeat("a", 43) + `","t":"x","s":"q","u":1785630000}`,
+		legacyCompactStatusPrefix + `{"r":1,"q":"` + strings.Repeat("a", 43) + `","t":"c","s":"q","x":"unknown","u":1785630000}`,
+		legacyCompactStatusPrefix + `{"r":1,"q":"` + strings.Repeat("a", 43) + `","t":"c","s":"q","u":1785630000}{}`,
 		compactStatusDescriptionPrefix + strings.Repeat("x", maxPublishedStatusDescriptionLen),
 	}
 	for _, description := range cases {

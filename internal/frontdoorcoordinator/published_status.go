@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	compactStatusDescriptionPrefix   = "mcp-fdc:v2 "
+	compactStatusDescriptionPrefix   = "mcp-fdc-v3 "
+	legacyCompactStatusPrefix        = "mcp-fdc:v2 "
 	maxPublishedStatusDescriptionLen = 255
 	maxPublishedDeploymentIDLen      = 40
 )
@@ -31,6 +33,9 @@ type compactPublishedStatus struct {
 }
 
 func encodePublishedStatus(status Status) (string, error) {
+	if strings.TrimSpace(status.RequestID) != status.RequestID {
+		return "", errors.New("published coordinator request id is not canonical")
+	}
 	if err := validateStatus(status); err != nil {
 		return "", fmt.Errorf("invalid coordinator status for publication: %w", err)
 	}
@@ -70,11 +75,11 @@ func encodePublishedStatus(status Status) (string, error) {
 	if !status.UpdatedAt.IsZero() {
 		envelope.UpdatedAt = status.UpdatedAt.UTC().Unix()
 	}
-	data, err := json.Marshal(envelope)
-	if err != nil {
-		return "", err
-	}
-	description := compactStatusDescriptionPrefix + string(data)
+	description := compactStatusDescriptionPrefix + strings.Join([]string{
+		strconv.FormatUint(envelope.Revision, 10), envelope.RequestID,
+		envelope.Target, envelope.RecoveryTarget, envelope.State, envelope.Phase,
+		envelope.DeploymentID, envelope.Reason, strconv.FormatInt(envelope.UpdatedAt, 10),
+	}, "/")
 	if len(description) > maxPublishedStatusDescriptionLen {
 		return "", fmt.Errorf("published coordinator status exceeds %d bytes", maxPublishedStatusDescriptionLen)
 	}
@@ -83,6 +88,33 @@ func encodePublishedStatus(status Status) (string, error) {
 
 func decodeCompactPublishedStatus(raw string) (Status, error) {
 	if len(compactStatusDescriptionPrefix)+len(raw) > maxPublishedStatusDescriptionLen {
+		return Status{}, fmt.Errorf("published coordinator status exceeds %d bytes", maxPublishedStatusDescriptionLen)
+	}
+	fields := strings.Split(raw, "/")
+	if len(fields) != 9 {
+		return Status{}, errors.New("published coordinator field count is invalid")
+	}
+	revision, revisionErr := strconv.ParseUint(fields[0], 10, 64)
+	updated, updatedErr := strconv.ParseInt(fields[8], 10, 64)
+	if revisionErr != nil || updatedErr != nil {
+		return Status{}, errors.New("published coordinator number is invalid")
+	}
+	status, err := decodePublishedEnvelope(compactPublishedStatus{
+		Revision: revision, RequestID: fields[1], Target: fields[2], RecoveryTarget: fields[3],
+		State: fields[4], Phase: fields[5], DeploymentID: fields[6], Reason: fields[7], UpdatedAt: updated,
+	})
+	if err != nil {
+		return Status{}, err
+	}
+	canonical, err := encodePublishedStatus(status)
+	if err != nil || canonical != compactStatusDescriptionPrefix+raw {
+		return Status{}, errors.New("published coordinator encoding is invalid")
+	}
+	return status, nil
+}
+
+func decodeLegacyCompactPublishedStatus(raw string) (Status, error) {
+	if len(legacyCompactStatusPrefix)+len(raw) > maxPublishedStatusDescriptionLen {
 		return Status{}, fmt.Errorf("published coordinator status exceeds %d bytes", maxPublishedStatusDescriptionLen)
 	}
 	var envelope compactPublishedStatus
@@ -98,6 +130,10 @@ func decodeCompactPublishedStatus(raw string) (Status, error) {
 		}
 		return Status{}, err
 	}
+	return decodePublishedEnvelope(envelope)
+}
+
+func decodePublishedEnvelope(envelope compactPublishedStatus) (Status, error) {
 	target, err := decodePublishedTarget(envelope.Target)
 	if err != nil {
 		return Status{}, err
