@@ -116,7 +116,7 @@ for (const name of ['Agent', 'EnvHttpProxyAgent', 'RetryAgent', 'fetch']) {
 }
 console.log('npm_runtime_modules=ready');
 JAVASCRIPT
-apk info --exists 'zlib=1.4-r0'
+apk info --installed 'zlib=1.4-r0'
 cc /workspace/zlib-smoke.c -lz -o /tmp/zlib-smoke
 /tmp/zlib-smoke
 (cd /workspace/git &&
