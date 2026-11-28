@@ -13,7 +13,7 @@ func TestOctoberContainerSecurityFloors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, required := range []string{"ca-certificates=20260909-r3", "ca-certificates-bundle=20260909-r3", "libbrotlicommon1=1.2.1-r1", "libbrotlidec1=1.2.1-r1", "libbrotlienc1=1.2.1-r1", "libcurl-openssl4=8.23.0-r2"} {
+			for _, required := range []string{"ca-certificates=20261020-r1", "ca-certificates-bundle=20261020-r1", "libbrotlicommon1=1.2.1-r4", "libbrotlidec1=1.2.1-r4", "libbrotlienc1=1.2.1-r4", "libcurl-openssl4=8.23.0-r4"} {
 				if !strings.Contains(string(body), required) {
 					t.Errorf("runtime must contain corrected package %q", required)
 				}
@@ -24,7 +24,7 @@ func TestOctoberContainerSecurityFloors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"go-1.26=1.26.10-r0", "nodejs-24=24.22.1-r2", "undici@6.29.1", "undici@8.12.2", "/usr/lib/node_modules/node-gyp/node_modules/undici/package.json", "find /usr/lib/node_modules -path '*/undici/package.json' -type f"} {
+	for _, required := range []string{"go-1.26=1.26.11-r0", "nodejs-24=24.22.3-r2", "undici@6.29.1", "undici@8.12.2", "/usr/lib/node_modules/node-gyp/node_modules/undici/package.json", "find /usr/lib/node_modules -path '*/undici/package.json' -type f"} {
 		if !strings.Contains(string(body), required) {
 			t.Errorf("workcell must cover corrected toolchain and both Undici consumers: %q", required)
 		}
@@ -60,9 +60,9 @@ func TestBackendRuntimeKeepsNodeWithoutNPM(t *testing.T) {
 	}
 	runtime := dockerfile[runtimeStart:]
 	for _, required := range []string{
-		"apk add --no-cache ca-certificates=20260909-r3 ca-certificates-bundle=20260909-r3 curl libbrotlicommon1=1.2.1-r1 libbrotlidec1=1.2.1-r1 libbrotlienc1=1.2.1-r1 libcurl-openssl4=8.23.0-r2 git libstdc++ nodejs-24=24.22.1-r2",
-		`test "$(node --version)" = v24.22.1`,
-		`test "$(node -p process.versions.undici)" = 7.30.1`,
+		"apk add --no-cache ca-certificates=20261020-r1 ca-certificates-bundle=20261020-r1 curl libbrotlicommon1=1.2.1-r4 libbrotlidec1=1.2.1-r4 libbrotlienc1=1.2.1-r4 libcurl-openssl4=8.23.0-r4 git libstdc++ nodejs-24=24.22.3-r2",
+		`test "$(node --version)" = v24.22.3`,
+		`test "$(node -p process.versions.undici)" = 7.30.2`,
 		"test ! -e /usr/local/lib/node_modules/npm",
 		"test ! -e /usr/lib/node_modules/npm",
 		"! command -v npm",
@@ -105,8 +105,8 @@ func TestWolfiRuntimesSelectFixedGlibc(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, pkg := range []string{"glibc-2.44", "glibc-2.44-locale-posix", "ld-linux-2.44", "libcrypt1-2.44"} {
-				if !strings.Contains(string(content), pkg+"=2.44-r8") {
-					t.Errorf("runtime must select the corrected package %s=2.44-r8", pkg)
+				if !strings.Contains(string(content), pkg+"=2.44-r30") {
+					t.Errorf("runtime must select the corrected package %s=2.44-r30", pkg)
 				}
 			}
 		})
@@ -124,7 +124,7 @@ func TestWolfiRuntimesSelectFixedOpenSSL(t *testing.T) {
 			if start := strings.LastIndex(runtime, "\nFROM "); start >= 0 {
 				runtime = runtime[start:]
 			}
-			for _, required := range []string{"libssl3=3.6.5-r1", "libcrypto3=3.6.5-r1"} {
+			for _, required := range []string{"libssl3=3.6.5-r5", "libcrypto3=3.6.5-r5"} {
 				if !strings.Contains(runtime, required) {
 					t.Errorf("final runtime must select the corrected OpenSSL package %q", required)
 				}
@@ -156,25 +156,25 @@ func TestP6ToolchainAndContainerRemediationStayPinned(t *testing.T) {
 		contents[name] = string(content)
 	}
 
-	if !strings.Contains(contents["go.mod"], "go 1.26.10") {
-		t.Error("go.mod must require the Go 1.26.10 security release")
+	if !strings.Contains(contents["go.mod"], "go 1.26.11") {
+		t.Error("go.mod must require the Go 1.26.11 security release")
 	}
 	for _, workflow := range []string{"ci.yml", "security.yml", "fuzz.yml"} {
-		if !strings.Contains(contents[workflow], `go-version: "1.26.10"`) {
-			t.Errorf("%s must use Go 1.26.10", workflow)
+		if !strings.Contains(contents[workflow], `go-version: "1.26.11"`) {
+			t.Errorf("%s must use Go 1.26.11", workflow)
 		}
 	}
 	for _, dockerfile := range []string{"Dockerfile", "Dockerfile.site", "Dockerfile.validation-runner", "Dockerfile.front-door", "Dockerfile.front-door-coordinator", "Dockerfile.sandbox-runner", "test/opencode-e2e/Dockerfile"} {
-		if !strings.Contains(contents[dockerfile], "golang:1.26.10-") {
+		if !strings.Contains(contents[dockerfile], "golang:1.26.11-") {
 			t.Errorf("%s must use the fixed versioned Go base", dockerfile)
 		}
 	}
 	for dockerfile, runtimeBase := range map[string]string{
-		"Dockerfile":                        "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:1d95114038f76513a9ace6fca107d5582b08c65981f81f61cb56bf7fd2ef216d",
-		"Dockerfile.site":                   "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:1d95114038f76513a9ace6fca107d5582b08c65981f81f61cb56bf7fd2ef216d",
-		"Dockerfile.validation-runner":      "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:1d95114038f76513a9ace6fca107d5582b08c65981f81f61cb56bf7fd2ef216d",
-		"Dockerfile.front-door":             "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:1d95114038f76513a9ace6fca107d5582b08c65981f81f61cb56bf7fd2ef216d",
-		"Dockerfile.front-door-coordinator": "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:1d95114038f76513a9ace6fca107d5582b08c65981f81f61cb56bf7fd2ef216d",
+		"Dockerfile":                        "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:5172a213d2bba8b1c9ca11957db65562b52b0f9844583a0347318ea5fd8e3aa5",
+		"Dockerfile.site":                   "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:5172a213d2bba8b1c9ca11957db65562b52b0f9844583a0347318ea5fd8e3aa5",
+		"Dockerfile.validation-runner":      "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:5172a213d2bba8b1c9ca11957db65562b52b0f9844583a0347318ea5fd8e3aa5",
+		"Dockerfile.front-door":             "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:5172a213d2bba8b1c9ca11957db65562b52b0f9844583a0347318ea5fd8e3aa5",
+		"Dockerfile.front-door-coordinator": "FROM cgr.dev/chainguard/wolfi-base:latest@sha256:5172a213d2bba8b1c9ca11957db65562b52b0f9844583a0347318ea5fd8e3aa5",
 	} {
 		if !strings.Contains(contents[dockerfile], runtimeBase) {
 			t.Errorf("%s must use its reviewed digest-pinned runtime", dockerfile)
@@ -192,7 +192,7 @@ func TestP6ToolchainAndContainerRemediationStayPinned(t *testing.T) {
 		"Dockerfile.front-door-coordinator": "http://127.0.0.1:8766/readyz",
 		"Dockerfile.validation-runner":      "http://127.0.0.1:8787/healthz",
 	} {
-		if !strings.Contains(contents[dockerfile], "apk add --no-cache ca-certificates=20260909-r3 ca-certificates-bundle=20260909-r3 curl libbrotlicommon1=1.2.1-r1 libbrotlidec1=1.2.1-r1 libbrotlienc1=1.2.1-r1 libcurl-openssl4=8.23.0-r2") {
+		if !strings.Contains(contents[dockerfile], "apk add --no-cache ca-certificates=20261020-r1 ca-certificates-bundle=20261020-r1 curl libbrotlicommon1=1.2.1-r4 libbrotlidec1=1.2.1-r4 libbrotlienc1=1.2.1-r4 libcurl-openssl4=8.23.0-r4") {
 			t.Errorf("%s must install curl for its healthcheck", dockerfile)
 		}
 		if !strings.Contains(contents[dockerfile], "curl -fsS --max-time 2 "+healthURL) {
@@ -242,8 +242,8 @@ func TestP6ToolchainAndContainerRemediationStayPinned(t *testing.T) {
 		"test ! -e /usr/lib/node_modules/npm",
 		"curl -fsS --max-time 2 http://127.0.0.1:8765/readyz",
 		"COPY --from=build /usr/local/go /usr/local/go",
-		`test "$(node --version)" = v24.22.1`,
-		"apk add --no-cache ca-certificates=20260909-r3 ca-certificates-bundle=20260909-r3 curl libbrotlicommon1=1.2.1-r1 libbrotlidec1=1.2.1-r1 libbrotlienc1=1.2.1-r1 libcurl-openssl4=8.23.0-r2 git libstdc++ nodejs-24=24.22.1-r2",
+		`test "$(node --version)" = v24.22.3`,
+		"apk add --no-cache ca-certificates=20261020-r1 ca-certificates-bundle=20261020-r1 curl libbrotlicommon1=1.2.1-r4 libbrotlidec1=1.2.1-r4 libbrotlienc1=1.2.1-r4 libcurl-openssl4=8.23.0-r4 git libstdc++ nodejs-24=24.22.3-r2",
 		"&& (find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true)",
 	} {
 		if !strings.Contains(dockerfile, required) {

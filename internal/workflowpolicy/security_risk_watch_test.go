@@ -29,11 +29,12 @@ func TestSecurityRiskWatchIsDailyBoundedAndIdentityVerified(t *testing.T) {
 		"test \"$committed_recipe\" = \"$expected_recipe\"",
 		".platform.os == \"linux\" and .platform.architecture == \"amd64\"",
 		"docker pull --platform linux/amd64", "org.opencontainers.image.revision",
-		"test \"$actual_id\" = \"$expected_id\"", "docker tag \"$actual_id\" mcp-sandbox-workcell:ci",
+		"test \"$actual_id\" = \"$expected_id\"", "docker tag \"$manifest_ref\" mcp-sandbox-workcell:ci",
 		"GRYPE_DB_REQUIRE_UPDATE_CHECK: \"true\"", "GRYPE_DB_MAX_ALLOWED_BUILT_AGE: 24h",
 		"GRYPE_DB_VALIDATE_AGE: \"true\"", "GRYPE_DB_VALIDATE_BY_HASH_ON_START: \"true\"",
 		"anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2",
-		"vex: security/vex/sandbox-workcell-zlib.openvex.json", "cache-db: true",
+		"cache-db: true",
+		"grype-version: v0.122.1",
 		"fail-build: false", "severity-cutoff: high", "output-format: json",
 		"test -n \"$VERIFIED_IMAGE_ID\"", "--annotation-file artifacts/monitored/Dockerfile.sandbox-workcell",
 		"db-provenance.json", "if: always()", "retention-days: 7", "if-no-files-found: error",
@@ -57,7 +58,7 @@ func TestSecurityRiskWatchIsDailyBoundedAndIdentityVerified(t *testing.T) {
 	}
 	pull := strings.Index(text, "docker pull --platform linux/amd64")
 	verify := strings.Index(text, "test \"$actual_id\" = \"$expected_id\"")
-	tag := strings.Index(text, "docker tag \"$actual_id\" mcp-sandbox-workcell:ci")
+	tag := strings.Index(text, "docker tag \"$manifest_ref\" mcp-sandbox-workcell:ci")
 	scan := strings.Index(text, "anchore/scan-action@")
 	if pull < 0 || verify <= pull || tag <= verify || scan <= tag {
 		t.Error("pull, verify, retag and scan must occur in that order")
@@ -121,11 +122,10 @@ func TestSecurityRiskWatchUsesStrictGateForUpdatedWorkcell(t *testing.T) {
 	if !strings.Contains(string(content), "--minimum high") {
 		t.Fatal("updated image lost High/Critical threshold")
 	}
-	// Corrected-runtime evidence is separate from historical risk acceptance and
-	// remains bound to the same immutable config that was pulled and scanned.
-	for _, required := range []string{".workcell.runtime_proof // empty", "--runtime-policy security/runtime-remediation.json", "--runtime-proof \"$proof_file\"", "--image-id \"$VERIFIED_IMAGE_ID\"", "security/runtime-proofs/[0-9a-f]{64}"} {
+	// Removing temporary qualifications must preserve the scanned-image binding.
+	for _, required := range []string{"jq -e --arg id \"$VERIFIED_IMAGE_ID\"", ".source.target.imageID == $id"} {
 		if !strings.Contains(string(content), required) {
-			t.Errorf("runtime proof lost identity binding %q", required)
+			t.Errorf("scanner report lost immutable image binding %q", required)
 		}
 	}
 }

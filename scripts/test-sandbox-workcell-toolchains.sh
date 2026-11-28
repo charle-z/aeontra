@@ -22,7 +22,13 @@ cat >"$fixture/zlib-smoke.c" <<'EOF'
 #include <zlib.h>
 
 int main(void) {
-    return strcmp(zlibVersion(), "1.3.2.1-motley") == 0 ? 0 : 1;
+    const unsigned char input[] = "Aeontra vendor zlib smoke";
+    unsigned char compressed[128], restored[128];
+    uLongf compressed_size = sizeof(compressed), restored_size = sizeof(restored);
+    if (strcmp(zlibVersion(), "1.4") != 0) return 1;
+    if (compress2(compressed, &compressed_size, input, sizeof(input), Z_BEST_SPEED) != Z_OK) return 2;
+    if (uncompress(restored, &restored_size, compressed, compressed_size) != Z_OK) return 3;
+    return restored_size == sizeof(input) && memcmp(input, restored, sizeof(input)) == 0 ? 0 : 4;
 }
 EOF
 
@@ -58,7 +64,7 @@ EOF
 cat >"$fixture/node/smoke.test.js" <<'EOF'
 const test = require('node:test');
 const assert = require('node:assert/strict');
-assert.equal(process.versions.undici, '7.30.1');
+assert.equal(process.versions.undici, '7.30.2');
 
 test('runtime', () => assert.equal(2 + 2, 4));
 EOF
@@ -110,7 +116,7 @@ for (const name of ['Agent', 'EnvHttpProxyAgent', 'RetryAgent', 'fetch']) {
 }
 console.log('npm_runtime_modules=ready');
 JAVASCRIPT
-test "$(cat /usr/share/aeontra/security/zlib-gzwrite-fix)" = 4d03c63b8648ab83053a6f00d304a5d6f9aa1ed7
+apk info --installed 'zlib=1.4-r0'
 cc /workspace/zlib-smoke.c -lz -o /tmp/zlib-smoke
 /tmp/zlib-smoke
 (cd /workspace/git &&
@@ -144,14 +150,14 @@ assert ssl.OPENSSL_VERSION_NUMBER >= 0x30600050, ssl.OPENSSL_VERSION
 assert sys.version_info[:3] >= (3, 14, 10), sys.version
 ssl.create_default_context()
 print('python_tls=ready')
-assert pyexpat.version_info >= (2, 10, 0), pyexpat.EXPAT_VERSION
+assert pyexpat.version_info >= (2, 11, 0), pyexpat.EXPAT_VERSION
 elements = []
 parser = pyexpat.ParserCreate()
 parser.StartElementHandler = lambda name, attrs: elements.append((name, attrs))
 parser.Parse(b'<smoke ready="yes"/>', True)
 assert elements == [('smoke', {'ready': 'yes'})], elements
 print('python_xml=ready')
-assert tuple(map(int, pip.__version__.split('.'))) >= (26, 2, 2), pip.__version__
+assert tuple(map(int, pip.__version__.split('.'))) >= (26, 3), pip.__version__
 assert tuple(map(int, msgpack.__version__.split('.'))) >= (1, 2, 3), msgpack.__version__
 assert urllib3.__version__ == '2.8.0', urllib3.__version__
 files = {

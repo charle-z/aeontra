@@ -1,4 +1,4 @@
-FROM docker.io/library/node:24-bookworm-slim@sha256:3638d9a6fe4030bd716be989438248074489337ba3275657f93595428be4fc03 AS opencode
+FROM docker.io/library/node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS opencode
 
 WORKDIR /opt/opencode
 COPY test/opencode-e2e/package.json test/opencode-e2e/package-lock.json ./
@@ -8,7 +8,7 @@ RUN npm ci --no-audit --no-fund \
     && install -m 0755 ./node_modules/opencode-linux-x64/bin/opencode /opt/opencode/opencode-1.18.1 \
     && test "$(/opt/opencode/opencode-1.18.1 --version)" = "1.18.1"
 
-FROM docker.io/library/golang:1.26.10-bookworm@sha256:632dff7351799a5a9954a48dc06670ade72ee44e8c351cdc0e5a57af2fea21af AS test-build
+FROM docker.io/library/golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS test-build
 
 WORKDIR /workspace
 COPY go.mod go.sum ./
@@ -27,7 +27,7 @@ RUN BUNDLE_PUBLIC_KEY="$(go run ./cmd/mcp-bundle-keygen --output /tmp/opencode-e
     && rm /tmp/opencode-e2e-release.key \
     && go test -c -tags=opencode_e2e -o /out/mcp-devbox-opencode-e2e ./internal/mcpserver
 
-FROM docker.io/library/golang:1.26.10-bookworm@sha256:632dff7351799a5a9954a48dc06670ade72ee44e8c351cdc0e5a57af2fea21af
+FROM docker.io/library/golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git ripgrep strace \

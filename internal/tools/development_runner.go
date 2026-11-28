@@ -18,7 +18,7 @@ import (
 )
 
 const DevelopmentRunnerProfile = "github-hosted-ubuntu24-v1"
-const DevelopmentRunnerGoVersion = "1.26.8"
+const DevelopmentRunnerGoVersion = "1.26.11"
 const developmentRunnerWorkflow = "development-runner.yml"
 const developmentRunnerProbeStep = "Probe kernel and CI contracts (Go " + DevelopmentRunnerGoVersion + ")"
 
@@ -339,7 +339,7 @@ func runnerEffectResult(effect workqueue.DevelopmentRunnerEffect) DevelopmentRun
 	// Capabilities are measured in this completed VM. They do not advertise a
 	// currently live VM and cannot authorize another attempt without a fresh gate.
 	if effect.State == "succeeded" {
-		result.Capabilities = []development.CapabilityID{"build.make", "cgroup.v2.delegated", "ci.github-actions.cache", "ci.github-actions.runtime", "container.docker.rootless", "filesystem.workspace-bind", "git.metadata.full", "idmap.subuid", "namespace.user.nested", "toolchain.go", "toolchain.go.v1", "toolchain.go.v1-26", "toolchain.go.v1-26-8"}
+		result.Capabilities = []development.CapabilityID{"build.make", "cgroup.v2.delegated", "ci.github-actions.cache", "ci.github-actions.runtime", "container.docker.rootless", "filesystem.workspace-bind", "git.metadata.full", "idmap.subuid", "namespace.user.nested", "toolchain.go", "toolchain.go.v1", "toolchain.go.v1-26", "toolchain.go.v1-26-11"}
 	}
 	return result
 }

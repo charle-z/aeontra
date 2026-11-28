@@ -105,7 +105,7 @@ jobs:
           docker buildx imagetools inspect "$manifest_ref" --raw > artifacts/workcell-manifest.json
           jq -e --arg expected "$expected_id" '.config.digest == $expected' artifacts/workcell-manifest.json >/dev/null
           docker pull --platform linux/amd64 "$manifest_ref"
-          actual_id="$(docker image inspect --format '{{.Id}}' "$manifest_ref")"
+          actual_id="$(docker image save --platform linux/amd64 "$manifest_ref" | python3 scripts/docker-image-config-id.py)"
           actual_revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$manifest_ref")"
           actual_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$manifest_ref")"
           test "$actual_id" = "$expected_id"
@@ -116,8 +116,8 @@ jobs:
             '{image_id: $image_id, revision: $revision, platform: $platform,
               manifest: $manifest, index: $index, verified_at: (now | todateiso8601)}' \
             > artifacts/verified-image.json
-          # This tag enables the existing patched-zlib VEX only after exact identity and recipe verification.
-          docker tag "$actual_id" mcp-sandbox-workcell:ci
+          # Use the fixed scanner-local tag only after exact identity verification.
+          docker tag "$manifest_ref" mcp-sandbox-workcell:ci
           echo "image_id=$actual_id" >> "$GITHUB_OUTPUT"
 
       - name: Remove registry credentials before analysis
@@ -127,10 +127,10 @@ jobs:
         run: docker logout ghcr.io
 
       - name: Scan verified workcell with current vulnerability database
-        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0; Grype v0.110.0
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
         with:
+          grype-version: v0.122.1
           image: mcp-sandbox-workcell:ci
-          vex: security/vex/sandbox-workcell-zlib.openvex.json
           fail-build: false
           severity-cutoff: high
           output-format: json
@@ -152,14 +152,11 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$VERIFIED_IMAGE_ID"
-          proof=()
-          proof_file="$(jq -r '.workcell.runtime_proof // empty' security/monitored-images.json)"
-          if [[ -n "$proof_file" ]]; then
-            [[ "$proof_file" =~ ^security/runtime-proofs/[0-9a-f]{64}\.json$ ]]
-            proof=(--runtime-policy security/runtime-remediation.json --runtime-proof "$proof_file" --image-id "$VERIFIED_IMAGE_ID")
-          fi
+          jq -e --arg id "$VERIFIED_IMAGE_ID" '
+            .source.type == "image" and .source.target.imageID == $id
+          ' artifacts/sandbox-workcell-grype.json >/dev/null
           go run ./cmd/grype-gate --report artifacts/sandbox-workcell-grype.json --minimum high \
-            --annotation-file artifacts/monitored/Dockerfile.sandbox-workcell "${proof[@]}"
+            --annotation-file artifacts/monitored/Dockerfile.sandbox-workcell
 
       - name: Retain bounded scan and identity evidence even on failure
         if: always()

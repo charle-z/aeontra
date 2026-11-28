@@ -1,11 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:6a8dca4c2153cfc11d559cfa6172c187b896423d833f3d48a4c1c44ab55596d7 AS glibc-backport
-RUN apk add --no-cache build-base=1-r9 glibc-2.44=2.44-r8 glibc-2.44-dev=2.44-r8 glibc-2.44-locale-posix=2.44-r8 ld-linux-2.44=2.44-r8 libcrypt1-2.44=2.44-r8 glibc-2.44-iconv=2.44-r8 bison gawk texinfo gettext flex linux-headers curl python-3.14=3.14.10_git20261028-r0 sqlite=3.54.1-r0 bash coreutils grep diffutils patch perl sed
-COPY scripts/build-glibc-backport.sh security/runtime-remediation.json security/glibc-witness.c /build-input/
-RUN sh /build-input/build-glibc-backport.sh
-
-FROM docker.io/library/node:22-alpine3.22@sha256:cd7807368cf24826297cbad5dca1a44972ccfd770647db52a8c7589eb4599ac8 AS console-build
+FROM docker.io/library/node:22-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS console-build
 
 # The production VPS has two vCPUs. Keep image assembly to one logical CPU by
 # default so the live control plane, Coolify and Traefik retain scheduler time.
@@ -25,7 +20,7 @@ RUN GOMAXPROCS=${BUILD_GOMAXPROCS} \
 	UV_THREADPOOL_SIZE=${BUILD_UV_THREADPOOL_SIZE} \
 	pnpm console:build
 
-FROM docker.io/library/golang:1.26.10-alpine3.24@sha256:27f2d3b83cfc5803c8078f8e730af0f7c431bf067afaec8f60a36fb763187cba AS build
+FROM docker.io/library/golang:1.26.11-alpine3.24@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 
 # GIT_SHA is the commit being built. Coolify (or any CI) should pass it with
 # --build-arg GIT_SHA=$(git rev-parse HEAD). It is baked into the binary via -ldflags so
@@ -54,7 +49,7 @@ RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
 
 # Retain Go and supported Node LTS without npm. Repository-code execution and
 # package management belong to the private L3 executor or Edge, not this backend.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:1d95114038f76513a9ace6fca107d5582b08c65981f81f61cb56bf7fd2ef216d
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:5172a213d2bba8b1c9ca11957db65562b52b0f9844583a0347318ea5fd8e3aa5
 
 # OCI metadata (good practice; helps registries/scanners identify the image).
 # Tags remain readable while the digest fixes the exact multi-platform image index.
@@ -65,9 +60,9 @@ LABEL org.opencontainers.image.title="Aeontra" \
 COPY --from=build /usr/local/go /usr/local/go
 
 RUN apk upgrade --no-cache \
-	&& apk add --no-cache ca-certificates=20260909-r3 ca-certificates-bundle=20260909-r3 curl libbrotlicommon1=1.2.1-r1 libbrotlidec1=1.2.1-r1 libbrotlienc1=1.2.1-r1 libcurl-openssl4=8.23.0-r2 git libstdc++ nodejs-24=24.22.1-r2 glibc-2.44=2.44-r8 glibc-2.44-locale-posix=2.44-r8 ld-linux-2.44=2.44-r8 libcrypt1-2.44=2.44-r8 libssl3=3.6.5-r1 libcrypto3=3.6.5-r1 \
-	&& test "$(node --version)" = v24.22.1 \
-	&& test "$(node -p process.versions.undici)" = 7.30.1 \
+	&& apk add --no-cache ca-certificates=20261020-r1 ca-certificates-bundle=20261020-r1 curl libbrotlicommon1=1.2.1-r4 libbrotlidec1=1.2.1-r4 libbrotlienc1=1.2.1-r4 libcurl-openssl4=8.23.0-r4 git libstdc++ nodejs-24=24.22.3-r2 glibc-2.44=2.44-r30 glibc-2.44-locale-posix=2.44-r30 ld-linux-2.44=2.44-r30 libcrypt1-2.44=2.44-r30 libssl3=3.6.5-r5 libcrypto3=3.6.5-r5 \
+	&& test "$(node --version)" = v24.22.3 \
+	&& test "$(node -p process.versions.undici)" = 7.30.2 \
 	&& test ! -e /usr/local/lib/node_modules/npm \
 	&& test ! -e /usr/lib/node_modules/npm \
 	&& ! command -v npm \
@@ -81,7 +76,6 @@ RUN apk upgrade --no-cache \
 	# escalate privileges (the app runs non-root and needs no setuid tools).
 	&& (find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true)
 
-COPY --from=glibc-backport /out/root/ /
 
 # Writable Go caches for the non-root user (go test/build need these), plus a
 # default git identity so git_commit works without a home dir (override in Coolify).

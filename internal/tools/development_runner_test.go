@@ -56,9 +56,9 @@ func TestDevelopmentRunnerAutomaticCalibrationIsDurableAndNoWorkload(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	required, _ := development.Requirements("toolchain.go.v1-26-8")
+	required, _ := development.Requirements("toolchain.go.v1-26-11")
 	if len(attestation.Capabilities.Missing(required)) != 0 {
-		t.Fatal("calibrated runner does not attest pinned Go 1.26.8")
+		t.Fatal("calibrated runner does not attest pinned Go 1.26.11")
 	}
 	effect, found, err := f.runner.queue.DevelopmentRunnerEffect(f.req.EffectID)
 	if err != nil || !found || effect.CommandProfile != "probe-only" {
@@ -146,8 +146,8 @@ func newRunnerFixture(t *testing.T) *runnerFixture {
 			_ = json.NewEncoder(w).Encode(f.run())
 		case r.Method == http.MethodGet && strings.HasSuffix(path, "/runs/91/jobs"):
 			steps := []githubActionsStep{}
-			for i, name := range []string{"Validate immutable request", "Prepare disposable VM", "Fetch exact public Git objects", "Probe kernel and CI contracts (Go 1.26.8)", "Execute exact profile", "Bind trusted receipt"} {
-				if name == "Probe kernel and CI contracts (Go 1.26.8)" && f.probeName != "" {
+			for i, name := range []string{"Validate immutable request", "Prepare disposable VM", "Fetch exact public Git objects", "Probe kernel and CI contracts (Go 1.26.11)", "Execute exact profile", "Bind trusted receipt"} {
+				if name == "Probe kernel and CI contracts (Go 1.26.11)" && f.probeName != "" {
 					name = f.probeName
 				}
 				conclusion := "success"
@@ -348,7 +348,7 @@ func TestDevelopmentRunnerReceiptNeedsExactTrustedRunAndCalibrationProfile(t *te
 	}
 	f.mu.Lock()
 	f.headSHA = strings.Repeat("a", 40)
-	f.failedStep = "Probe kernel and CI contracts (Go 1.26.8)"
+	f.failedStep = "Probe kernel and CI contracts (Go 1.26.11)"
 	f.mu.Unlock()
 	if result, err := f.runner.Reconcile(context.Background(), f.req); err == nil || result.ReceiptDigest != "" {
 		t.Fatal("failed trusted gate granted receipt")
@@ -469,7 +469,7 @@ func TestDevelopmentRunnerFailureClassificationDoesNotEscalateCodeFailure(t *tes
 	for _, item := range []struct {
 		step string
 		want development.FailureClass
-	}{{"Execute exact profile", development.FailureCode}, {"Probe kernel and CI contracts (Go 1.26.8)", development.FailureCapabilityMissing}, {"Prepare disposable VM", development.FailureDependencyMissing}} {
+	}{{"Execute exact profile", development.FailureCode}, {"Probe kernel and CI contracts (Go 1.26.11)", development.FailureCapabilityMissing}, {"Prepare disposable VM", development.FailureDependencyMissing}} {
 		t.Run(item.step, func(t *testing.T) {
 			f := newRunnerFixture(t)
 			f.ack = true
@@ -494,7 +494,7 @@ func TestDevelopmentRunnerGoPinMatchesAttestedCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, pin := range []string{"go-version: '1.26.8'", "name: Probe kernel and CI contracts (Go 1.26.8)", "grep -Fx 'go version go1.26.8 linux/amd64'"} {
+	for _, pin := range []string{"go-version: '1.26.11'", "name: Probe kernel and CI contracts (Go 1.26.11)", "grep -Fx 'go version go1.26.11 linux/amd64'"} {
 		if !strings.Contains(string(body), pin) {
 			t.Errorf("workflow missing exact Go pin/probe %q", pin)
 		}
@@ -502,13 +502,27 @@ func TestDevelopmentRunnerGoPinMatchesAttestedCapability(t *testing.T) {
 	result := runnerEffectResult(workqueue.DevelopmentRunnerEffect{State: "succeeded"})
 	found := false
 	for _, id := range result.Capabilities {
-		found = found || id == "toolchain.go.v1-26-8"
+		found = found || id == "toolchain.go.v1-26-11"
 		if id == "toolchain.go.v1-26-6" {
 			t.Error("runner advertises obsolete exact Go version")
 		}
 	}
 	if !found {
 		t.Error("runner receipt missing exact pinned Go capability")
+	}
+}
+
+func TestDevelopmentRunnerOldGoCalibrationDoesNotAttestNewCompiler(t *testing.T) {
+	f := newRunnerFixture(t)
+	identity := f.runner.config
+	identity.CalibrationEffectID = ""
+	body, err := json.Marshal(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := sha256.Sum256(append([]byte("aeontra-development-runner-template-v1\x00Probe kernel and CI contracts (Go 1.26.8)\x00"), body...))
+	if f.runner.templateDigest() == "sha256:"+hex.EncodeToString(old[:]) {
+		t.Fatal("old compiler calibration must not attest the upgraded runner")
 	}
 }
 
