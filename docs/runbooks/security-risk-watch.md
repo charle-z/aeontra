@@ -13,9 +13,10 @@ no image execution, no deployment credentials, and no resident monitoring agent.
 `security/monitored-images.json` identifies one verified `deployed-workcell` and
 its exact source recipe. Protected publication, independent registry hash checks
 and private runner rollout are recorded in
-[the dated rollout evidence](../baselines/2026-11-07-workcell-rollout.md).
-The previous [2026-10-26 rollout](../baselines/2026-10-26-workcell-rollout.md)
-remains historical evidence; the inventory tracks the newly verified deployed image.
+[the dated rollout evidence](../baselines/2026-11-28-runtime-security-rollout.md).
+The [2026-11-07 rollout](../baselines/2026-11-07-workcell-rollout.md) and
+[2026-10-26 rollout](../baselines/2026-10-26-workcell-rollout.md) remain historical
+evidence; the inventory tracks the newly verified deployed image.
 A passing run means only that the inventoried immutable image was scanned; it
 makes no all-production or seven-image coverage claim. The monitor does not
 discover production state or automatically update this inventory.
@@ -54,13 +55,13 @@ identity and registry manifests for 7 days, including on threshold failure.
 
 `cmd/grype-gate` enforces High/Critical findings without an accepted-risk input.
 The historical bundled-npm approval remains in its dated policy and evidence; the
-updated image does not inherit it. The corrected-zlib VEX remains unchanged.
-The previous inventory's exact-image runtime proof remains historical evidence.
+updated image does not inherit it. The corrected-zlib VEX and the previous
+inventory's exact-image runtime proof remain unchanged as historical evidence.
 The associated policy expired on 2026-11-21 and is not renewed. Current source recipes
 use official vendor libc and zlib packages, so their one-purpose retirement workflow
-is removed. The daily scan does not apply those historical classifications, even if
-the recorded old image still contains a proof reference. Such an image must be
-remediated and replaced; changing the monitor alone cannot make it pass.
+is removed. The daily scan does not apply those historical classifications. The
+current inventory contains no runtime-proof reference; it was updated only after
+the corrected vendor image was activated and verified through the real MCP sandbox.
 `fail-build: false` permits the scanner to retain its JSON before the tested gate runs;
 it does not bypass the gate. Scanner errors, missing input/report/DB provenance and
 identity mismatches fail the job. There is no `continue-on-error`.

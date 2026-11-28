@@ -3,12 +3,11 @@
   "coverage": "deployed-workcell",
   "workcell": {
     "repository": "ghcr.io/charle-z/aeontra-sandbox-workcell",
-    "index_digest": "sha256:efa34e7c57550126e6e448dceb7a427a724aaf1ee038a39aaaac47fca2049d70",
-    "manifest_digest": "sha256:3bc51e01b280e0191b4c20dbd5d28077771ddb7fc95a5a513c5dce2b945cb3f3",
-    "image_id": "sha256:f873e7ce76604e02eb42615ebf013184f1e309306672621362bf6f93765c9764",
-    "revision": "4ef3d3360ffd0d6334e7fec7c5426f469d43398a",
-    "recipe_sha256": "8e7beba632c9c6fbaaa8e697300fa4c6167ac759bf7e6a3559f19bd48de365db",
-    "runtime_proof": "security/runtime-proofs/f873e7ce76604e02eb42615ebf013184f1e309306672621362bf6f93765c9764.json",
+    "index_digest": "sha256:f14b9b806d696fee88dd673cdcdc0a376fa53490370950872ce4f5a1d4963350",
+    "manifest_digest": "sha256:23681091bb7d3ab01151154e417f80d063b1a7bf956db97ac8f2cb410f301a50",
+    "image_id": "sha256:6f8e262cde17602b80a7258c9d59ccce30a023ecbcb1b86e927a5181596acebe",
+    "revision": "99cecb59a2244dc27ae1680131b01c6ab3c91afd",
+    "recipe_sha256": "89fab79acc760600fe363909a500ffede11811cf7b29f255b34630f1b94b5cbc",
     "deployment_verified": true
   }
 }
