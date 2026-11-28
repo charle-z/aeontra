@@ -347,11 +347,18 @@ func DecodePublishedStatus(description string) (Status, bool, error) {
 		status, err := decodeCompactPublishedStatus(strings.TrimPrefix(description, compactStatusDescriptionPrefix))
 		return status, true, err
 	}
+	if strings.HasPrefix(description, legacyCompactStatusPrefix) {
+		status, err := decodeLegacyCompactPublishedStatus(strings.TrimPrefix(description, legacyCompactStatusPrefix))
+		return status, true, err
+	}
+	if strings.HasPrefix(description, "mcp-fdc-") {
+		return Status{}, true, errors.New("unsupported coordinator status encoding")
+	}
 	if !strings.HasPrefix(description, statusDescriptionPrefix) {
 		return Status{}, false, nil
 	}
 	// The v1 shape remains readable for existing coordinator descriptions. New
-	// publications always use the compact v2 envelope.
+	// publications use the delimited v3 envelope accepted by Coolify 4.7.9.
 	var status Status
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(description, statusDescriptionPrefix)), &status); err != nil {
 		return Status{}, true, err

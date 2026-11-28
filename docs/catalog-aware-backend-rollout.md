@@ -52,6 +52,15 @@ The coordinator writes an atomic journal under its existing private persistent v
 and publishes only a compact redacted status in the coordinator application description.
 It resumes from observation and journal state rather than repeating actions blindly.
 
+Published descriptions use bounded, delimited metadata accepted by Coolify 4.7.9.
+The readers retain the previous JSON encodings. The private journal format and its
+request identity are unchanged; a queued request is resumed with the same candidate.
+
+During migration from an older backend, admit no second rollout and observe the
+coordinator's private `/status` journal. Keep the complete queued request unchanged
+(ID, previous identity and candidate). Update the coordinator, resume that request,
+then deploy the backend reader before relying on published-status preflight again.
+
 ## Failure behavior
 
 - Failure before the backend switch restores the previous Front Door contract.
