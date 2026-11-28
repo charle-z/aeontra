@@ -48,6 +48,7 @@ jobs:
           go test ./internal/sandboxexecutor ./internal/sandboxprotocol ./internal/tools ./internal/workflowpolicy -count=1
           go vet ./internal/sandboxexecutor ./internal/sandboxprotocol ./internal/tools ./internal/workflowpolicy
           git diff --check
+          python3 -B scripts/test-docker-image-config-id.py
 
       - name: Authenticate the protected publisher
         env:
@@ -112,7 +113,7 @@ jobs:
             docker buildx imagetools inspect "$manifest_ref" --raw > "$evidence/$kind-manifest.json"
             config_digest="$(jq -er '.config.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$evidence/$kind-manifest.json")"
             docker pull --platform linux/amd64 "$manifest_ref"
-            actual_id="$(docker image inspect --format '{{.Id}}' "$manifest_ref")"
+            actual_id="$(docker image save --platform linux/amd64 "$manifest_ref" | python3 scripts/docker-image-config-id.py)"
             actual_revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$manifest_ref")"
             actual_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$manifest_ref")"
             test "$actual_id" = "$config_digest"

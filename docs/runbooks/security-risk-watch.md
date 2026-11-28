@@ -65,6 +65,11 @@ remediated and replaced; changing the monitor alone cannot make it pass.
 it does not bypass the gate. Scanner errors, missing input/report/DB provenance and
 identity mismatches fail the job. There is no `continue-on-error`.
 
+Docker's containerd image store reports manifest IDs where the classic store reports
+configuration IDs. The three image gates resolve the configuration digest from the
+single-image `docker image save` manifest, without reading configuration contents or
+extracting files. The scanner must match that digest; registry checks remain required.
+
 Registry authentication uses only the job's ephemeral `GITHUB_TOKEN` in trusted login
 steps and a private runner-temporary Docker configuration. Credentials are removed
 before analysis and on every terminal path; the workcell is never launched and receives

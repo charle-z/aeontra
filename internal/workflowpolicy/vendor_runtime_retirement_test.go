@@ -53,3 +53,17 @@ func TestDevelopmentRunnerUsesCorrectedGo(t *testing.T) {
 		}
 	}
 }
+
+func TestImageGatesResolveConfigIdentityAcrossDockerStores(t *testing.T) {
+	for _, name := range []string{"security.yml", "sandbox-image-release.yml", "security-risk-watch.yml"} {
+		body, err := os.ReadFile("../../.github/workflows/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, required := range []string{"docker image save --platform linux/amd64", "python3 scripts/docker-image-config-id.py", ".source.target.imageID == $id"} {
+			if !strings.Contains(string(body), required) {
+				t.Errorf("%s lost exact saved-image config binding %q", name, required)
+			}
+		}
+	}
+}

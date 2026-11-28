@@ -105,7 +105,7 @@ jobs:
           docker buildx imagetools inspect "$manifest_ref" --raw > artifacts/workcell-manifest.json
           jq -e --arg expected "$expected_id" '.config.digest == $expected' artifacts/workcell-manifest.json >/dev/null
           docker pull --platform linux/amd64 "$manifest_ref"
-          actual_id="$(docker image inspect --format '{{.Id}}' "$manifest_ref")"
+          actual_id="$(docker image save --platform linux/amd64 "$manifest_ref" | python3 scripts/docker-image-config-id.py)"
           actual_revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$manifest_ref")"
           actual_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$manifest_ref")"
           test "$actual_id" = "$expected_id"
@@ -117,7 +117,7 @@ jobs:
               manifest: $manifest, index: $index, verified_at: (now | todateiso8601)}' \
             > artifacts/verified-image.json
           # Use the fixed scanner-local tag only after exact identity verification.
-          docker tag "$actual_id" mcp-sandbox-workcell:ci
+          docker tag "$manifest_ref" mcp-sandbox-workcell:ci
           echo "image_id=$actual_id" >> "$GITHUB_OUTPUT"
 
       - name: Remove registry credentials before analysis

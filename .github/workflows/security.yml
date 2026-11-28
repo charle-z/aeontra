@@ -110,6 +110,7 @@ jobs:
       - name: Build local image
         run: |
           python3 -B scripts/test-runtime-remediation.py
+          python3 -B scripts/test-docker-image-config-id.py
           docker build --file Dockerfile --tag mcp-devbox:ci .
 
       - name: Build isolated public site image
@@ -304,7 +305,7 @@ jobs:
           failed=0
           for pair in 'mcp-devbox grype.json' 'aeontra-site aeontra-site-grype.json' 'mcp-front-door front-door-grype.json' 'mcp-front-door-coordinator front-door-coordinator-grype.json' 'mcp-validation-runner validation-runner-grype.json' 'mcp-sandbox-runner sandbox-runner-grype.json' 'mcp-sandbox-workcell sandbox-workcell-grype.json'; do
             read -r image report <<< "$pair"
-            image_id="$(docker image inspect --format '{{.Id}}' "$image:ci")"
+            image_id="$(docker image save --platform linux/amd64 "$image:ci" | python3 scripts/docker-image-config-id.py)"
             jq -e --arg id "$image_id" '.source.type == "image" and .source.target.imageID == $id' "$report" >/dev/null || failed=1
           done
           go run ./cmd/grype-gate --report grype.json --minimum high --annotation-file Dockerfile || failed=1

@@ -29,7 +29,7 @@ func TestSecurityRiskWatchIsDailyBoundedAndIdentityVerified(t *testing.T) {
 		"test \"$committed_recipe\" = \"$expected_recipe\"",
 		".platform.os == \"linux\" and .platform.architecture == \"amd64\"",
 		"docker pull --platform linux/amd64", "org.opencontainers.image.revision",
-		"test \"$actual_id\" = \"$expected_id\"", "docker tag \"$actual_id\" mcp-sandbox-workcell:ci",
+		"test \"$actual_id\" = \"$expected_id\"", "docker tag \"$manifest_ref\" mcp-sandbox-workcell:ci",
 		"GRYPE_DB_REQUIRE_UPDATE_CHECK: \"true\"", "GRYPE_DB_MAX_ALLOWED_BUILT_AGE: 24h",
 		"GRYPE_DB_VALIDATE_AGE: \"true\"", "GRYPE_DB_VALIDATE_BY_HASH_ON_START: \"true\"",
 		"anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2",
@@ -58,7 +58,7 @@ func TestSecurityRiskWatchIsDailyBoundedAndIdentityVerified(t *testing.T) {
 	}
 	pull := strings.Index(text, "docker pull --platform linux/amd64")
 	verify := strings.Index(text, "test \"$actual_id\" = \"$expected_id\"")
-	tag := strings.Index(text, "docker tag \"$actual_id\" mcp-sandbox-workcell:ci")
+	tag := strings.Index(text, "docker tag \"$manifest_ref\" mcp-sandbox-workcell:ci")
 	scan := strings.Index(text, "anchore/scan-action@")
 	if pull < 0 || verify <= pull || tag <= verify || scan <= tag {
 		t.Error("pull, verify, retag and scan must occur in that order")
