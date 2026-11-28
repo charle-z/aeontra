@@ -20,7 +20,7 @@ func (runner *goRequirementsRunner) ConfiguredTemplateAttestation() (development
 	if !runner.calibrated {
 		return runner.developmentRunnerTestProvider.ConfiguredTemplateAttestation()
 	}
-	ids, _ := development.VersionCapabilityIDs("toolchain.go", "1.26.8")
+	ids, _ := development.VersionCapabilityIDs("toolchain.go", tools.DevelopmentRunnerGoVersion)
 	names := make([]string, 0, len(ids))
 	for _, id := range ids {
 		names = append(names, string(id))
@@ -30,17 +30,23 @@ func (runner *goRequirementsRunner) ConfiguredTemplateAttestation() (development
 }
 
 func TestProjectDevelopmentGoRequirementsPreserveExplicitAndLegacyConstraints(t *testing.T) {
+	actual, err := development.VersionRequirement("toolchain.go", tools.DevelopmentRunnerGoVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name, minimum, workspaceMinimum, exactPin, explicit string
 		legacy, sourceChanged                               bool
 		want                                                workqueue.DevelopmentRequestState
 	}{
-		{name: "explicit actual version", minimum: "1.26.6", explicit: "toolchain.go.v1-26-8", want: workqueue.DevelopmentRequestCompleted},
+		{name: "explicit actual version", minimum: "1.26.6", explicit: string(actual.ID), want: workqueue.DevelopmentRequestCompleted},
+		{name: "explicit previous compiler", minimum: "1.26.6", explicit: "toolchain.go.v1-26-8", want: workqueue.DevelopmentRequestAwaitingReasoning},
 		{name: "explicit older exact patch", minimum: "1.26.6", explicit: "toolchain.go.v1-26-6", want: workqueue.DevelopmentRequestAwaitingReasoning},
 		{name: "explicit pnpm", minimum: "1.26.6", explicit: "toolchain.pnpm.v10-13-1", want: workqueue.DevelopmentRequestAwaitingReasoning},
 		{name: "repository older exact pin", minimum: "1.26.6", exactPin: "1.26.6", want: workqueue.DevelopmentRequestAwaitingReasoning},
-		{name: "higher minimum", minimum: "1.26.9", want: workqueue.DevelopmentRequestAwaitingReasoning},
-		{name: "higher workspace minimum", minimum: "1.26.6", workspaceMinimum: "1.26.9", want: workqueue.DevelopmentRequestAwaitingReasoning},
+		{name: "older patch minimum", minimum: "1.26.9", want: workqueue.DevelopmentRequestCompleted},
+		{name: "higher minimum", minimum: "1.26.12", want: workqueue.DevelopmentRequestAwaitingReasoning},
+		{name: "higher workspace minimum", minimum: "1.26.6", workspaceMinimum: "1.26.12", want: workqueue.DevelopmentRequestAwaitingReasoning},
 		{name: "newer minor minimum", minimum: "1.27.0", want: workqueue.DevelopmentRequestAwaitingReasoning},
 		{name: "older minor minimum", minimum: "1.25.9", want: workqueue.DevelopmentRequestCompleted},
 		{name: "old Edge evidence", minimum: "1.26.6", legacy: true, want: workqueue.DevelopmentRequestAwaitingReasoning},
@@ -209,7 +215,11 @@ func TestProjectDevelopmentGoModuleMinimumUsesActualRunnerVersion(t *testing.T) 
 	if request.State != workqueue.DevelopmentRequestCompleted || runner.posts != 1 || edges.starts != 0 {
 		t.Fatalf("minimum incorrectly blocks measured newer runner: request=%+v posts=%d", request, runner.posts)
 	}
-	if got := objective.Steps[0].Requirements; len(got) != 1 || got[0].ID != "toolchain.go.v1-26-8" {
+	actual, err := development.VersionRequirement("toolchain.go", tools.DevelopmentRunnerGoVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := objective.Steps[0].Requirements; len(got) != 1 || got[0].ID != actual.ID {
 		t.Fatalf("requirements must bind actual runner version only: %v", got)
 	}
 }

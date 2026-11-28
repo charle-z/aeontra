@@ -1,10 +1,14 @@
 package workflowpolicy
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/charle-z/mcp-devbox/internal/grypegate"
 )
 
 func TestSecurityRiskWatchIsDailyBoundedAndIdentityVerified(t *testing.T) {
@@ -25,11 +29,12 @@ func TestSecurityRiskWatchIsDailyBoundedAndIdentityVerified(t *testing.T) {
 		"test \"$committed_recipe\" = \"$expected_recipe\"",
 		".platform.os == \"linux\" and .platform.architecture == \"amd64\"",
 		"docker pull --platform linux/amd64", "org.opencontainers.image.revision",
-		"test \"$actual_id\" = \"$expected_id\"", "docker tag \"$actual_id\" mcp-sandbox-workcell:ci",
+		"test \"$actual_id\" = \"$expected_id\"", "docker tag \"$manifest_ref\" mcp-sandbox-workcell:ci",
 		"GRYPE_DB_REQUIRE_UPDATE_CHECK: \"true\"", "GRYPE_DB_MAX_ALLOWED_BUILT_AGE: 24h",
 		"GRYPE_DB_VALIDATE_AGE: \"true\"", "GRYPE_DB_VALIDATE_BY_HASH_ON_START: \"true\"",
 		"anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2",
-		"vex: security/vex/sandbox-workcell-zlib.openvex.json", "cache-db: true",
+		"cache-db: true",
+		"grype-version: v0.122.1",
 		"fail-build: false", "severity-cutoff: high", "output-format: json",
 		"test -n \"$VERIFIED_IMAGE_ID\"", "--annotation-file artifacts/monitored/Dockerfile.sandbox-workcell",
 		"db-provenance.json", "if: always()", "retention-days: 7", "if-no-files-found: error",
@@ -53,7 +58,7 @@ func TestSecurityRiskWatchIsDailyBoundedAndIdentityVerified(t *testing.T) {
 	}
 	pull := strings.Index(text, "docker pull --platform linux/amd64")
 	verify := strings.Index(text, "test \"$actual_id\" = \"$expected_id\"")
-	tag := strings.Index(text, "docker tag \"$actual_id\" mcp-sandbox-workcell:ci")
+	tag := strings.Index(text, "docker tag \"$manifest_ref\" mcp-sandbox-workcell:ci")
 	scan := strings.Index(text, "anchore/scan-action@")
 	if pull < 0 || verify <= pull || tag <= verify || scan <= tag {
 		t.Error("pull, verify, retag and scan must occur in that order")
@@ -86,11 +91,11 @@ func TestSecurityRiskWatchInventoryMatchesVerifiedWorkcell(t *testing.T) {
 	}
 	w := inventory.Workcell
 	if w.Repository != "ghcr.io/charle-z/aeontra-sandbox-workcell" ||
-		w.IndexDigest != "sha256:d94a47e1f26098e34d9051d4f2b7cf6c118296f6d040c3722f6f738ec18faa8a" ||
-		w.ManifestDigest != "sha256:a24285f7478ef4bc981a742edbc9fac3fa3453c3e7fb93ba88913054086d89e7" ||
-		w.ImageID != "sha256:d6ef8463bdb194429c7fd02fbb34fb43477f12b28967d700d416d55597068c7c" ||
-		w.Revision != "295622828b2a3001464e0e06147ceeacbedd4b20" ||
-		w.RecipeSHA256 != "1291d68a46f1714a0343baa2c6e96499f947c173030a8b28bd39e445fb3977b0" {
+		w.IndexDigest != "sha256:efa34e7c57550126e6e448dceb7a427a724aaf1ee038a39aaaac47fca2049d70" ||
+		w.ManifestDigest != "sha256:3bc51e01b280e0191b4c20dbd5d28077771ddb7fc95a5a513c5dce2b945cb3f3" ||
+		w.ImageID != "sha256:f873e7ce76604e02eb42615ebf013184f1e309306672621362bf6f93765c9764" ||
+		w.Revision != "4ef3d3360ffd0d6334e7fec7c5426f469d43398a" ||
+		w.RecipeSHA256 != "8e7beba632c9c6fbaaa8e697300fa4c6167ac759bf7e6a3559f19bd48de365db" {
 		t.Fatal("workcell identities differ from the verified protected image release")
 	}
 	// The watch checks the recipe in this exact revision with a full checkout.
@@ -117,11 +122,47 @@ func TestSecurityRiskWatchUsesStrictGateForUpdatedWorkcell(t *testing.T) {
 	if !strings.Contains(string(content), "--minimum high") {
 		t.Fatal("updated image lost High/Critical threshold")
 	}
-	// Corrected-runtime evidence is separate from historical risk acceptance and
-	// remains bound to the same immutable config that was pulled and scanned.
-	for _, required := range []string{".workcell.runtime_proof // empty", "--runtime-policy security/runtime-remediation.json", "--runtime-proof \"$proof_file\"", "--image-id \"$VERIFIED_IMAGE_ID\"", "security/runtime-proofs/[0-9a-f]{64}"} {
+	// Removing temporary qualifications must preserve the scanned-image binding.
+	for _, required := range []string{"jq -e --arg id \"$VERIFIED_IMAGE_ID\"", ".source.target.imageID == $id"} {
 		if !strings.Contains(string(content), required) {
-			t.Errorf("runtime proof lost identity binding %q", required)
+			t.Errorf("scanner report lost immutable image binding %q", required)
 		}
+	}
+}
+
+func TestSecurityRiskWatchArchivedProofMatchesInventory(t *testing.T) {
+	content, err := os.ReadFile("../../security/monitored-images.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inventory struct {
+		Workcell struct {
+			ImageID      string `json:"image_id"`
+			RecipeSHA    string `json:"recipe_sha256"`
+			RuntimeProof string `json:"runtime_proof"`
+		} `json:"workcell"`
+	}
+	if err := json.Unmarshal(content, &inventory); err != nil {
+		t.Fatal(err)
+	}
+	w := inventory.Workcell
+	if w.RuntimeProof != "security/runtime-proofs/"+strings.TrimPrefix(w.ImageID, "sha256:")+".json" {
+		t.Fatal("runtime proof must be archived under the verified image configuration ID")
+	}
+	body, err := os.ReadFile("../../" + w.RuntimeProof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proof grypegate.RuntimeProof
+	if err := json.Unmarshal(body, &proof); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := os.ReadFile("../../security/runtime-remediation.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256(policy)
+	if proof.ImageID != w.ImageID || proof.DefinitionSHA != w.RecipeSHA || proof.PolicySHA != hex.EncodeToString(hash[:]) {
+		t.Fatal("archived proof must bind the verified image, source recipe and unchanged runtime policy")
 	}
 }

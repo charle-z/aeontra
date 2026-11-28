@@ -441,6 +441,18 @@ context creation and ordinary local-wheel installation. The existing vulnerabili
 threshold and zlib-only VEX remain unchanged; deployment and monitored-image
 identity still require separate verification.
 
+The 2026-11-28 source refresh replaces the temporary libc overlay with the official
+Wolfi `2.44-r30` package family. Go uses 1.26.11, Node 24.22.3, Python's
+2026-11-25 3.14.10 snapshot, pip 26.3, Expat 2.11 and vendor zlib 1.4. Updated
+toolchain smokes exercise ordinary Git, Node, Go, Rust, TLS, XML, local-wheel and
+compression operations. The upstream zlib nonblocking-write regression runs against
+the vendor library, without installing the old custom library.
+
+The new-image and daily inventory gates use Grype 0.122.1 without the retired libc,
+SQLite or zlib qualifications. Reports remain bound to actual image IDs and retain
+the existing High/Critical threshold. The expired policy and dated proof remain
+historical; the inventory is updated only after actual deployment acceptance.
+
 ## Structured observability — P7
 
 P7 adds `internal/observability` with a closed JSONL schema and a 70% package
