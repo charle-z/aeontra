@@ -253,7 +253,7 @@ func TestSandboxWorkcellSmokeVerifiesVendorZlib(t *testing.T) {
 	}
 	text := string(content)
 	for _, required := range []string{
-		"apk info -v zlib",
+		"apk info --exists 'zlib=1.4-r0'",
 		"npm_runtime_modules=ready",
 		"brace-expansion/package.json').version, '5.0.11'",
 		"undici/package.json').version, '6.29.1'",
@@ -263,7 +263,6 @@ func TestSandboxWorkcellSmokeVerifiesVendorZlib(t *testing.T) {
 		"zlibVersion()",
 		"compress2(",
 		"uncompress(",
-		"zlib-1.4-r0",
 	} {
 		if !strings.Contains(text, required) {
 			t.Errorf("sandbox workcell smoke does not contain %q", required)
