@@ -56,7 +56,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: "1.26.10"
+          go-version: "1.26.11"
           cache: true
 
       - name: Initialize CodeQL
@@ -104,16 +104,13 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: "1.26.10"
+          go-version: "1.26.11"
           cache: true
 
       - name: Build local image
         run: |
           python3 -B scripts/test-runtime-remediation.py
           docker build --file Dockerfile --tag mcp-devbox:ci .
-
-      - name: Extract the tested runtime controls
-        run: sh scripts/prepare-runtime-controls.sh "$RUNNER_TEMP/runtime-controls"
 
       - name: Build isolated public site image
         run: docker build --file Dockerfile.site --tag aeontra-site:ci .
@@ -138,14 +135,6 @@ jobs:
 
       - name: Verify private coordinator named-volume startup
         run: sh scripts/test-front-door-coordinator-volume.sh
-
-      - name: Prove runtime remediation on every final APK image
-        shell: bash
-        run: |
-          for pair in 'mcp-devbox Dockerfile' 'aeontra-site Dockerfile.site' 'mcp-front-door Dockerfile.front-door' 'mcp-front-door-coordinator Dockerfile.front-door-coordinator' 'mcp-validation-runner Dockerfile.validation-runner' 'mcp-sandbox-workcell Dockerfile.sandbox-workcell'; do
-            read -r image recipe <<< "$pair"
-            sh scripts/prove-runtime-remediation.sh "$image:ci" "$recipe" "$RUNNER_TEMP/runtime-controls" "$recipe-runtime-proof.json"
-          done
 
       - name: Generate local SBOM
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
@@ -242,7 +231,7 @@ jobs:
         id: grype
         uses: anchore/scan-action/download-grype@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
         with:
-          grype-version: v0.110.0
+          grype-version: v0.122.1
           cache-db: true
 
       - name: Scan local image
@@ -303,7 +292,7 @@ jobs:
         env:
           GRYPE: ${{ steps.grype.outputs.cmd }}
           GRYPE_DB_AUTO_UPDATE: "false"
-        run: '"$GRYPE" docker:mcp-sandbox-workcell:ci -o json --file sandbox-workcell-grype.json --vex security/vex/sandbox-workcell-zlib.openvex.json'
+        run: '"$GRYPE" docker:mcp-sandbox-workcell:ci -o json --file sandbox-workcell-grype.json'
 
       - name: Verify sandbox workcell vulnerability report
         id: workcell-report
@@ -313,13 +302,18 @@ jobs:
         shell: bash
         run: |
           failed=0
-          go run ./cmd/grype-gate --report grype.json --minimum high --annotation-file Dockerfile --runtime-policy security/runtime-remediation.json --runtime-proof Dockerfile-runtime-proof.json --image-id "$(docker image inspect --format '{{.Id}}' mcp-devbox:ci)" || failed=1
-          go run ./cmd/grype-gate --report aeontra-site-grype.json --minimum high --annotation-file Dockerfile.site --runtime-policy security/runtime-remediation.json --runtime-proof Dockerfile.site-runtime-proof.json --image-id "$(docker image inspect --format '{{.Id}}' aeontra-site:ci)" || failed=1
-          go run ./cmd/grype-gate --report front-door-grype.json --minimum high --annotation-file Dockerfile.front-door --runtime-policy security/runtime-remediation.json --runtime-proof Dockerfile.front-door-runtime-proof.json --image-id "$(docker image inspect --format '{{.Id}}' mcp-front-door:ci)" || failed=1
-          go run ./cmd/grype-gate --report front-door-coordinator-grype.json --minimum high --annotation-file Dockerfile.front-door-coordinator --runtime-policy security/runtime-remediation.json --runtime-proof Dockerfile.front-door-coordinator-runtime-proof.json --image-id "$(docker image inspect --format '{{.Id}}' mcp-front-door-coordinator:ci)" || failed=1
-          go run ./cmd/grype-gate --report validation-runner-grype.json --minimum high --annotation-file Dockerfile.validation-runner --runtime-policy security/runtime-remediation.json --runtime-proof Dockerfile.validation-runner-runtime-proof.json --image-id "$(docker image inspect --format '{{.Id}}' mcp-validation-runner:ci)" || failed=1
+          for pair in 'mcp-devbox grype.json' 'aeontra-site aeontra-site-grype.json' 'mcp-front-door front-door-grype.json' 'mcp-front-door-coordinator front-door-coordinator-grype.json' 'mcp-validation-runner validation-runner-grype.json' 'mcp-sandbox-runner sandbox-runner-grype.json' 'mcp-sandbox-workcell sandbox-workcell-grype.json'; do
+            read -r image report <<< "$pair"
+            image_id="$(docker image inspect --format '{{.Id}}' "$image:ci")"
+            jq -e --arg id "$image_id" '.source.type == "image" and .source.target.imageID == $id' "$report" >/dev/null || failed=1
+          done
+          go run ./cmd/grype-gate --report grype.json --minimum high --annotation-file Dockerfile || failed=1
+          go run ./cmd/grype-gate --report aeontra-site-grype.json --minimum high --annotation-file Dockerfile.site || failed=1
+          go run ./cmd/grype-gate --report front-door-grype.json --minimum high --annotation-file Dockerfile.front-door || failed=1
+          go run ./cmd/grype-gate --report front-door-coordinator-grype.json --minimum high --annotation-file Dockerfile.front-door-coordinator || failed=1
+          go run ./cmd/grype-gate --report validation-runner-grype.json --minimum high --annotation-file Dockerfile.validation-runner || failed=1
           go run ./cmd/grype-gate --report sandbox-runner-grype.json --minimum high --annotation-file Dockerfile.sandbox-runner || failed=1
-          go run ./cmd/grype-gate --report sandbox-workcell-grype.json --minimum high --annotation-file Dockerfile.sandbox-workcell --runtime-policy security/runtime-remediation.json --runtime-proof Dockerfile.sandbox-workcell-runtime-proof.json --image-id "$(docker image inspect --format '{{.Id}}' mcp-sandbox-workcell:ci)" || failed=1
+          go run ./cmd/grype-gate --report sandbox-workcell-grype.json --minimum high --annotation-file Dockerfile.sandbox-workcell || failed=1
           exit "$failed"
 
       - name: Record SQLite package and standard CLI presence in APK images
@@ -349,6 +343,5 @@ jobs:
           path: |
             *sbom*.json
             *grype*.json
-            *runtime-proof.json
           if-no-files-found: error
           retention-days: 7

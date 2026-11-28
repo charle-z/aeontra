@@ -815,32 +815,25 @@ Redaction is not a substitute for keeping secrets out of inputs and storage.
 
 ## Security tests and evidence
 
-### Temporary corrected runtime evidence
+### Vendor runtime packages
 
-The owner-approved glibc backport in `security/runtime-remediation.json` expires on
-2026-11-21. It preserves the Wolfi r8 source and vendor patches, applies upstream
-03067f3, and builds a coherent libc, loader, static libraries and headers. Source,
-patches, build instructions and LGPL notices accompany the runtime. The APK database
-continues to identify the original vendor packages; it is not relabelled as an
-official fixed APK.
+The runtime recipes select the official Wolfi `glibc-2.44=2.44-r30` package family,
+including matching loader, locale and development packages where required. They no
+longer compile or install the temporary libc overlay. The workcell uses vendor zlib
+1.4 and executes the upstream nonblocking-write regression against that library;
+it does not replace the installed library with an older source build.
 
-The High gate may classify CVE-2026-84243 as corrected only after the final image's
-installed-file manifest, upstream ABI/intl checks, four traversal cases and two
-ordinary translation controls pass. CVE-2026-119586 may be classified as not applicable
-only for `sqlite-libs` 3.54.1-r0 after complete rootfs inventory, CLI-package absence,
-CLI fingerprint/signature checks, and a renamed official CLI positive control. This
-does not apply to the SQLite shell or any other library CVE.
+CI, protected image publication and the daily inventoried-image watch use the ordinary
+High/Critical gate without the temporary runtime classifications or zlib VEX. Each
+report must describe the verified image ID. Unknown severity, scanner/database errors,
+identity mismatches and unrelated findings remain blocking; raw reports are retained.
 
-The proof is bound to the OCI configuration ID, exact recipe and policy hashes.
-Immutable-image proofs can be reused until policy expiry; another image or recipe
-requires a new proof. Missing evidence, a changed package/version/location, Unknown or
-Critical severity, and any available vendor fix remain blocking. Raw Grype reports
-and dispositions remain available. This is corrected/unaffected evidence, not risk
-acceptance. The daily `runtime-remediation-watch.yml` checks the official Wolfi package
-and upstream scanner issue. It alerts by failing when replacement is available or
-applicability changes, never renews the policy, and never deploys. Retirement replaces
-the whole libc package family, removes the backport/proof paths, and reruns the full
-checks and deployment acceptance.
+The old `security/runtime-remediation.json`, exact-image proofs and narrow zlib VEX
+remain historical evidence. The runtime policy stays expired at 2026-11-21; it is not
+renewed or rebound. Its one-purpose scheduled retirement job is removed after the
+source recipes retire the overlay. The daily security watch remains active and scans
+the recorded deployment. A source/package update does not prove production was updated:
+protected publication, actual-image checks, rollout and MCP acceptance are separate.
 
 ### Temporary container risk acceptance
 

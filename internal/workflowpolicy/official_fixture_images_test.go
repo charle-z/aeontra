@@ -37,10 +37,10 @@ func TestContainerBuildsUseOfficialRegistryWithoutChangingPinnedContent(t *testi
 		"../../Dockerfile.sandbox-runner", "../../test/opencode-e2e/Dockerfile",
 	}
 	pins := map[string]string{
-		"node:22-alpine3.22":        "cd7807368cf24826297cbad5dca1a44972ccfd770647db52a8c7589eb4599ac8",
-		"node:24-bookworm-slim":     "3638d9a6fe4030bd716be989438248074489337ba3275657f93595428be4fc03",
-		"golang:1.26.10-alpine3.24": "27f2d3b83cfc5803c8078f8e730af0f7c431bf067afaec8f60a36fb763187cba",
-		"golang:1.26.10-bookworm":   "632dff7351799a5a9954a48dc06670ade72ee44e8c351cdc0e5a57af2fea21af",
+		"node:22-alpine3.24":        "1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a",
+		"node:24-bookworm-slim":     "873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530",
+		"golang:1.26.11-alpine3.24": "ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab",
+		"golang:1.26.11-bookworm":   "ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52",
 	}
 	for _, path := range paths {
 		body, err := os.ReadFile(path)

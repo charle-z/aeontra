@@ -132,18 +132,11 @@ jobs:
       - name: Remove registry credentials before analysis
         run: docker logout ghcr.io
 
-      - name: Prove remediation on the immutable workcell
-        shell: bash
-        run: |
-          sh scripts/prepare-runtime-controls.sh "$RUNNER_TEMP/runtime-controls"
-          manifest="$(jq -er '.manifest' "$RUNNER_TEMP/sandbox-release-evidence/workcell-identity.json")"
-          sh scripts/prove-runtime-remediation.sh "$manifest" Dockerfile.sandbox-workcell "$RUNNER_TEMP/runtime-controls" "$RUNNER_TEMP/sandbox-release-evidence/workcell-runtime-proof.json"
-
       - name: Prepare pinned Grype
         id: grype
         uses: anchore/scan-action/download-grype@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
         with:
-          grype-version: v0.110.0
+          grype-version: v0.122.1
           cache-db: true
 
       - name: Scan exact candidate images
@@ -159,17 +152,10 @@ jobs:
           evidence="$RUNNER_TEMP/sandbox-release-evidence"
           scan_image() {
             local kind="$1" image_id scan_ref report
-            local -a vex=()
             image_id="$(jq -er '.image_id' "$evidence/$kind-identity.json")"
             scan_ref="$(jq -er '.manifest' "$evidence/$kind-identity.json")"
-            if [[ "$kind" == workcell ]]; then
-              # Existing corrected-zlib VEX applies only after immutable identity and recipe verification.
-              docker tag "$image_id" mcp-sandbox-workcell:ci
-              scan_ref=mcp-sandbox-workcell:ci
-              vex=(--vex security/vex/sandbox-workcell-zlib.openvex.json)
-            fi
             report="$evidence/$kind-grype.json"
-            "$GRYPE" "docker:$scan_ref" -o json --file "$report" "${vex[@]}"
+            "$GRYPE" "docker:$scan_ref" -o json --file "$report"
             jq -e --arg id "$image_id" '
               .source.type == "image" and .source.target.imageID == $id and
               (.descriptor.db | type == "object" and length > 0)
@@ -181,12 +167,7 @@ jobs:
           for kind in runner workcell; do
             report="$evidence/$kind-grype.json"
             recipe="Dockerfile.sandbox-$kind"
-            proof=()
-            if [[ "$kind" == workcell ]]; then
-              image_id="$(jq -er '.image_id' "$evidence/workcell-identity.json")"
-              proof=(--runtime-policy security/runtime-remediation.json --runtime-proof "$evidence/workcell-runtime-proof.json" --image-id "$image_id")
-            fi
-            go run ./cmd/grype-gate --report "$report" --minimum high --annotation-file "$recipe" "${proof[@]}"
+            go run ./cmd/grype-gate --report "$report" --minimum high --annotation-file "$recipe"
           done
 
       - name: Smoke test the scanned workcell

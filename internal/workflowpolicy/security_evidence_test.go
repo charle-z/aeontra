@@ -66,7 +66,6 @@ func TestSecurityEvidenceWorkflowContainsRequiredJobsAndActions(t *testing.T) {
 		"output-file: sandbox-workcell-sbom.spdx.json",
 		"image: mcp-sandbox-workcell:ci",
 		"--file sandbox-workcell-grype.json",
-		"--vex security/vex/sandbox-workcell-zlib.openvex.json",
 		"go run ./cmd/grype-gate --report sandbox-workcell-grype.json --minimum high --annotation-file Dockerfile.sandbox-workcell",
 		"anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610",
 		"output-file: sbom.spdx.json",
@@ -74,7 +73,7 @@ func TestSecurityEvidenceWorkflowContainsRequiredJobsAndActions(t *testing.T) {
 		"upload-release-assets: false",
 		"anchore/scan-action/download-grype@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2",
 		"image: mcp-devbox:ci",
-		"grype-version: v0.110.0",
+		"grype-version: v0.122.1",
 		"GRYPE_DB_AUTO_UPDATE: \"false\"",
 		"GRYPE_DB_VALIDATE_AGE: \"true\"",
 		"GRYPE_DB_MAX_ALLOWED_BUILT_AGE: 24h",
@@ -184,27 +183,27 @@ func TestSandboxWorkcellPinsReviewedToolchains(t *testing.T) {
 	}
 	text := string(content)
 	for _, required := range []string{
-		"FROM cgr.dev/chainguard/wolfi-base@sha256:6a8dca4c2153cfc11d559cfa6172c187b896423d833f3d48a4c1c44ab55596d7",
-		"go-1.26=1.26.10-r0",
-		"glibc-2.44=2.44-r8",
-		"glibc-2.44-dev=2.44-r8",
-		"glibc-2.44-locale-posix=2.44-r8",
-		"ld-linux-2.44=2.44-r8",
-		"libcrypt1-2.44=2.44-r8",
-		"libexpat1=2.10.0-r1",
-		"nodejs-24=24.22.1-r2",
+		"FROM cgr.dev/chainguard/wolfi-base@sha256:5172a213d2bba8b1c9ca11957db65562b52b0f9844583a0347318ea5fd8e3aa5",
+		"go-1.26=1.26.11-r0",
+		"glibc-2.44=2.44-r30",
+		"glibc-2.44-dev=2.44-r30",
+		"glibc-2.44-locale-posix=2.44-r30",
+		"ld-linux-2.44=2.44-r30",
+		"libcrypt1-2.44=2.44-r30",
+		"libexpat1=2.11.0-r0",
+		"nodejs-24=24.22.3-r2",
 		"npm=12.0.2-r0",
-		"py3.14-pip=26.2.2-r2",
-		"py3.14-pip-base=26.2.2-r2",
-		"py3-pip-wheel=26.2.2-r2",
-		"python-3.14=3.14.10_git20261028-r0",
-		"rust-1.96=1.96.1-r0",
-		"zlib=1.3.2-r7",
+		"py3.14-pip=26.3-r0",
+		"py3.14-pip-base=26.3-r0",
+		"py3-pip-wheel=26.3-r0",
+		"python-3.14=3.14.10_git20261125-r0",
+		"rust-1.96=1.96.1-r5",
+		"zlib=1.4-r0",
 		"4d03c63b8648ab83053a6f00d304a5d6f9aa1ed7",
 		"b4d20a2c640eb3bc3fba2d41931076ff6523826defffcaf45292991520e2623a",
 		"urllib.request.urlretrieve",
 		"test/gznonblock.c",
-		"/usr/share/aeontra/security/zlib-gzwrite-fix",
+		"zlib-dev=1.4-r0",
 		"brace-expansion-5.0.11.tgz",
 		"ip-address-10.3.1.tgz",
 		"npm pack --ignore-scripts --pack-destination /tmp brace-expansion@5.0.11",
@@ -247,23 +246,24 @@ func TestNewWorkcellScanDoesNotReuseHistoricalRiskAcceptance(t *testing.T) {
 	}
 }
 
-func TestSandboxWorkcellSmokeVerifiesPatchedZlib(t *testing.T) {
+func TestSandboxWorkcellSmokeVerifiesVendorZlib(t *testing.T) {
 	content, err := os.ReadFile("../../scripts/test-sandbox-workcell-toolchains.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(content)
 	for _, required := range []string{
-		"/usr/share/aeontra/security/zlib-gzwrite-fix",
+		"apk info -v zlib",
 		"npm_runtime_modules=ready",
 		"brace-expansion/package.json').version, '5.0.11'",
 		"undici/package.json').version, '6.29.1'",
 		"http-cache-semantics/package.json').version, '4.3.0'",
 		"policy.satisfiesWithoutRevalidation(request)",
 		"['Agent', 'EnvHttpProxyAgent', 'RetryAgent', 'fetch']",
-		"4d03c63b8648ab83053a6f00d304a5d6f9aa1ed7",
 		"zlibVersion()",
-		"1.3.2.1-motley",
+		"compress2(",
+		"uncompress(",
+		"zlib-1.4-r0",
 	} {
 		if !strings.Contains(text, required) {
 			t.Errorf("sandbox workcell smoke does not contain %q", required)
@@ -282,7 +282,7 @@ func TestSandboxWorkcellSmokeVerifiesNativePythonLibraries(t *testing.T) {
 		"sys.version_info[:3] >= (3, 14, 10)",
 		"ssl.create_default_context()",
 		"python_tls=ready",
-		"pyexpat.version_info >= (2, 10, 0)",
+		"pyexpat.version_info >= (2, 11, 0)",
 		"python_xml=ready",
 	} {
 		if !strings.Contains(text, required) {
@@ -303,7 +303,7 @@ func TestSandboxWorkcellSmokeVerifiesPipForItsPython(t *testing.T) {
 		"python3 -m pip --version",
 		"import pip",
 		"from pip._vendor import msgpack, urllib3",
-		"pip.__version__.split('.'))) >= (26, 2, 2)",
+		"pip.__version__.split('.'))) >= (26, 3)",
 		"msgpack.__version__.split('.'))) >= (1, 2, 3)",
 		"urllib3.__version__ == '2.8.0'",
 		"--no-index --no-deps --no-compile",
