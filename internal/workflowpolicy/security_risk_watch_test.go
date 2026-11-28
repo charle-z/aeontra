@@ -80,6 +80,7 @@ func TestSecurityRiskWatchInventoryMatchesVerifiedWorkcell(t *testing.T) {
 			ImageID            string `json:"image_id"`
 			Revision           string `json:"revision"`
 			RecipeSHA256       string `json:"recipe_sha256"`
+			RuntimeProof       string `json:"runtime_proof"`
 			DeploymentVerified bool   `json:"deployment_verified"`
 		} `json:"workcell"`
 	}
@@ -91,12 +92,15 @@ func TestSecurityRiskWatchInventoryMatchesVerifiedWorkcell(t *testing.T) {
 	}
 	w := inventory.Workcell
 	if w.Repository != "ghcr.io/charle-z/aeontra-sandbox-workcell" ||
-		w.IndexDigest != "sha256:efa34e7c57550126e6e448dceb7a427a724aaf1ee038a39aaaac47fca2049d70" ||
-		w.ManifestDigest != "sha256:3bc51e01b280e0191b4c20dbd5d28077771ddb7fc95a5a513c5dce2b945cb3f3" ||
-		w.ImageID != "sha256:f873e7ce76604e02eb42615ebf013184f1e309306672621362bf6f93765c9764" ||
-		w.Revision != "4ef3d3360ffd0d6334e7fec7c5426f469d43398a" ||
-		w.RecipeSHA256 != "8e7beba632c9c6fbaaa8e697300fa4c6167ac759bf7e6a3559f19bd48de365db" {
+		w.IndexDigest != "sha256:f14b9b806d696fee88dd673cdcdc0a376fa53490370950872ce4f5a1d4963350" ||
+		w.ManifestDigest != "sha256:23681091bb7d3ab01151154e417f80d063b1a7bf956db97ac8f2cb410f301a50" ||
+		w.ImageID != "sha256:6f8e262cde17602b80a7258c9d59ccce30a023ecbcb1b86e927a5181596acebe" ||
+		w.Revision != "99cecb59a2244dc27ae1680131b01c6ab3c91afd" ||
+		w.RecipeSHA256 != "89fab79acc760600fe363909a500ffede11811cf7b29f255b34630f1b94b5cbc" {
 		t.Fatal("workcell identities differ from the verified protected image release")
+	}
+	if w.RuntimeProof != "" {
+		t.Fatal("vendor-corrected workcell must not reuse the expired runtime qualification")
 	}
 	// The watch checks the recipe in this exact revision with a full checkout.
 	// Unit tests and ordinary development must also work from shallow checkouts.
@@ -104,7 +108,7 @@ func TestSecurityRiskWatchInventoryMatchesVerifiedWorkcell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"deployed-workcell", "does not discover production", "Coolify", "no image rebuild", "24 hours", "7 days", "larger transfer", "2026-10-26-workcell-rollout.md"} {
+	for _, required := range []string{"deployed-workcell", "does not discover production", "Coolify", "no image rebuild", "24 hours", "7 days", "larger transfer", "2026-11-28-runtime-security-rollout.md"} {
 		if !strings.Contains(strings.Join(strings.Fields(string(doc)), " "), required) {
 			t.Errorf("watch runbook missing limitation %q", required)
 		}
@@ -130,26 +134,11 @@ func TestSecurityRiskWatchUsesStrictGateForUpdatedWorkcell(t *testing.T) {
 	}
 }
 
-func TestSecurityRiskWatchArchivedProofMatchesInventory(t *testing.T) {
-	content, err := os.ReadFile("../../security/monitored-images.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var inventory struct {
-		Workcell struct {
-			ImageID      string `json:"image_id"`
-			RecipeSHA    string `json:"recipe_sha256"`
-			RuntimeProof string `json:"runtime_proof"`
-		} `json:"workcell"`
-	}
-	if err := json.Unmarshal(content, &inventory); err != nil {
-		t.Fatal(err)
-	}
-	w := inventory.Workcell
-	if w.RuntimeProof != "security/runtime-proofs/"+strings.TrimPrefix(w.ImageID, "sha256:")+".json" {
-		t.Fatal("runtime proof must be archived under the verified image configuration ID")
-	}
-	body, err := os.ReadFile("../../" + w.RuntimeProof)
+func TestSecurityRiskWatchHistoricalProofRetainsOriginalBinding(t *testing.T) {
+	// The expired qualification is historical evidence, not current inventory.
+	const imageID = "sha256:f873e7ce76604e02eb42615ebf013184f1e309306672621362bf6f93765c9764"
+	const recipeSHA = "8e7beba632c9c6fbaaa8e697300fa4c6167ac759bf7e6a3559f19bd48de365db"
+	body, err := os.ReadFile("../../security/runtime-proofs/" + strings.TrimPrefix(imageID, "sha256:") + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +151,7 @@ func TestSecurityRiskWatchArchivedProofMatchesInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	hash := sha256.Sum256(policy)
-	if proof.ImageID != w.ImageID || proof.DefinitionSHA != w.RecipeSHA || proof.PolicySHA != hex.EncodeToString(hash[:]) {
+	if proof.ImageID != imageID || proof.DefinitionSHA != recipeSHA || proof.PolicySHA != hex.EncodeToString(hash[:]) {
 		t.Fatal("archived proof must bind the verified image, source recipe and unchanged runtime policy")
 	}
 }
