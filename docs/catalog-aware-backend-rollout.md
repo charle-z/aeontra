@@ -97,6 +97,15 @@ platform_deploy_preview(app=<managed backend UUID>)
 Review the previous/candidate commits, protocol, tool counts, hashes, exact-head check
 evidence, and coordinator identity. Then execute the single-use plan with approval.
 
+Coolify may omit the coordinator's Docker options without `read:sensitive`. Status
+reports `contract: unobservable` when that is the only unavailable contract field.
+The backend rollout preview binds the healthy coordinator's latest finished deployment
+and explicitly lists the reapplication of the fixed `--add-host host.docker.internal:host-gateway`
+option. Execute revalidates that plan and applies the option with the exact coordinator
+commit pin. It requires Coolify's acknowledgement and reads back the pin before dispatch.
+A visible mismatch, including an explicitly empty option, still blocks. This does not
+grant secret-read permission or relax the separate topology transition preflight.
+
 Observe the coordinator application and deployment status until the compact catalog
 rollout state is terminal. A successful rollout ends with:
 

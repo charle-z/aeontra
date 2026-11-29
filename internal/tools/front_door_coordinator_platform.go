@@ -548,6 +548,9 @@ func (s *PlatformCapability) PlatformFrontDoorTransitionStatus() (string, error)
 	contract := "valid"
 	if err := s.validateManagedFrontDoorCoordinatorApp(app); err != nil || storageErr != nil {
 		contract = "invalid"
+		if storageErr == nil && app.dockerRunOptionsOmitted && s.validateManagedFrontDoorCoordinatorContract(app, false, true) == nil {
+			contract = "unobservable"
+		}
 	}
 	sp.Finish(audit.Allow, "status "+app.UUID, nil, nil)
 	return fmt.Sprintf("coordinator_application_uuid: %s\ncoordinator_status: %s\ncoordinator_deployment_state: %s\ncontract: %s\npersistent_storage: %s\ntransition_kind: %s\ntarget: %s\nrecovery_target: %s\nstate: %s\nphase: %s\nrevision: %d\ndeployment_id: %s\nreason: %s\nfront_domain: %s\nfront_backend: %s\nbackend_domains: %s\nupdated_at: %s\n",
@@ -617,6 +620,9 @@ func (s *PlatformCapability) managedFrontDoorCoordinatorApp() (platformApplicati
 		return platformApplication{}, false, errors.New("managed front-door coordinator identity is ambiguous")
 	}
 	app, err := s.getManagedApplication(matches[0].UUID)
+	if err == nil && app.UUID != matches[0].UUID {
+		return platformApplication{}, false, errors.New("managed front-door coordinator identity changed during lookup")
+	}
 	return app, err == nil, err
 }
 
@@ -628,9 +634,19 @@ func (s *PlatformCapability) getManagedApplication(appID string) (platformApplic
 	if status < 200 || status >= 300 {
 		return platformApplication{}, fmt.Errorf("reading managed application -> HTTP %d", status)
 	}
-	var app platformApplication
-	if err := json.Unmarshal([]byte(body), &app); err != nil {
+	var response struct {
+		platformApplication
+		Options json.RawMessage `json:"custom_docker_run_options"`
+	}
+	if err := json.Unmarshal([]byte(body), &response); err != nil {
 		return platformApplication{}, err
+	}
+	app := response.platformApplication
+	app.dockerRunOptionsOmitted = response.Options == nil
+	if !app.dockerRunOptionsOmitted {
+		if err := json.Unmarshal(response.Options, &app.DockerRunOptions); err != nil {
+			return platformApplication{}, errors.New("managed application Docker options are malformed")
+		}
 	}
 	if app.UUID == "" {
 		app.UUID = appID
@@ -639,16 +655,16 @@ func (s *PlatformCapability) getManagedApplication(appID string) (platformApplic
 }
 
 func (s *PlatformCapability) validateManagedFrontDoorCoordinatorApp(app platformApplication) error {
-	return s.validateManagedFrontDoorCoordinatorContract(app, false)
+	return s.validateManagedFrontDoorCoordinatorContract(app, false, false)
 }
 
 func (s *PlatformCapability) validateManagedFrontDoorCoordinatorReconcileApp(app platformApplication) error {
-	return s.validateManagedFrontDoorCoordinatorContract(app, true)
+	return s.validateManagedFrontDoorCoordinatorContract(app, true, false)
 }
 
-func (s *PlatformCapability) validateManagedFrontDoorCoordinatorContract(app platformApplication, allowLegacy bool) error {
+func (s *PlatformCapability) validateManagedFrontDoorCoordinatorContract(app platformApplication, allowLegacy, allowOmittedOptions bool) error {
 	healthPathValid := app.HealthcheckPath == managedFrontDoorCoordinatorHealthPath
-	dockerOptionsValid := strings.TrimSpace(app.DockerRunOptions) == managedFrontDoorCoordinatorDockerOptions
+	dockerOptionsValid := strings.TrimSpace(app.DockerRunOptions) == managedFrontDoorCoordinatorDockerOptions || (allowOmittedOptions && app.dockerRunOptionsOmitted)
 	if allowLegacy {
 		healthPathValid = healthPathValid || app.HealthcheckPath == managedFrontDoorCoordinatorLegacyPath
 		dockerOptionsValid = dockerOptionsValid || strings.TrimSpace(app.DockerRunOptions) == ""

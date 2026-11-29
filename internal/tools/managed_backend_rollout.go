@@ -32,14 +32,63 @@ const (
 )
 
 type managedBackendRolloutIdentity struct {
-	Previous      catalogrollout.Identity
-	Candidate     catalogrollout.Identity
-	FrontCommit   string
-	FrontID       string
-	CoordinatorID string
-	Evidence      githubCheckSummary
-	RollbackSHA   string
-	RollbackRef   bool
+	Previous                   catalogrollout.Identity
+	Candidate                  catalogrollout.Identity
+	FrontCommit                string
+	FrontID                    string
+	CoordinatorID              string
+	Evidence                   githubCheckSummary
+	RollbackSHA                string
+	RollbackRef                bool
+	ReassertCoordinatorOptions bool
+	CoordinatorDeploymentID    string
+}
+
+func (s *PlatformCapability) managedBackendCoordinatorOptions(app platformApplication) (bool, error) {
+	// A missing field does not prove the configuration is valid. Only catalog
+	// rollout can plan to reassert the exact option before its normal dispatch.
+	if err := s.validateManagedFrontDoorCoordinatorContract(app, false, true); err != nil {
+		return false, err
+	}
+	return app.dockerRunOptionsOmitted, nil
+}
+
+func (s *PlatformCapability) pinManagedBackendCoordinator(ctx context.Context, identity managedBackendRolloutIdentity) error {
+	payload := map[string]any{
+		"git_commit_sha": identity.Candidate.Commit, "is_auto_deploy_enabled": false, "instant_deploy": false,
+	}
+	if identity.ReassertCoordinatorOptions {
+		payload["custom_docker_run_options"] = managedFrontDoorCoordinatorDockerOptions
+	}
+	status, body, err := s.coolify.request(ctx, http.MethodPatch, "/api/v1/applications/"+url.PathEscape(identity.CoordinatorID), payload)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("managed coordinator configuration update -> HTTP %d", status)
+	}
+	if !identity.ReassertCoordinatorOptions {
+		return nil
+	}
+	// Coolify acknowledges the saved update by UUID. Its ordinary read still
+	// hides the option, but must confirm the pin and cannot contradict the plan.
+	var ack struct {
+		UUID string `json:"uuid"`
+	}
+	if err := json.Unmarshal([]byte(body), &ack); err != nil || ack.UUID != identity.CoordinatorID {
+		return errors.New("managed coordinator configuration update was not acknowledged for the expected application")
+	}
+	app, err := s.getManagedApplication(identity.CoordinatorID)
+	if err != nil {
+		return err
+	}
+	if _, err := s.managedBackendCoordinatorOptions(app); err != nil {
+		return err
+	}
+	if app.UUID != identity.CoordinatorID || app.GitCommitSHA != identity.Candidate.Commit {
+		return errors.New("managed coordinator pin did not reach the approved commit")
+	}
+	return nil
 }
 
 func (c *GitHubClient) managedRollbackBranch(ctx context.Context) (string, bool, error) {
@@ -278,7 +327,8 @@ func (s *PlatformCapability) managedBackendRolloutIdentity(ctx context.Context, 
 		}
 		return managedBackendRolloutIdentity{}, err
 	}
-	if err := s.validateManagedFrontDoorCoordinatorApp(coordinator); err != nil {
+	reassertOptions, err := s.managedBackendCoordinatorOptions(coordinator)
+	if err != nil {
 		return managedBackendRolloutIdentity{}, err
 	}
 	if _, err := s.verifyManagedFrontDoorCoordinatorStorage(coordinator.UUID); err != nil {
@@ -294,27 +344,45 @@ func (s *PlatformCapability) managedBackendRolloutIdentity(ctx context.Context, 
 	} else if present && (status.State == frontdoorcoordinator.StateQueued || status.State == frontdoorcoordinator.StateRunning || status.State == frontdoorcoordinator.StateCompensating) {
 		return managedBackendRolloutIdentity{}, errors.New("a front-door topology transition is active")
 	}
-	return managedBackendRolloutIdentity{Previous: previous, Candidate: candidate, FrontCommit: frontCommit, FrontID: front.UUID, CoordinatorID: coordinator.UUID, Evidence: evidence, RollbackSHA: rollbackSHA, RollbackRef: rollbackExists}, nil
+	identity := managedBackendRolloutIdentity{Previous: previous, Candidate: candidate, FrontCommit: frontCommit, FrontID: front.UUID, CoordinatorID: coordinator.UUID, Evidence: evidence, RollbackSHA: rollbackSHA, RollbackRef: rollbackExists, ReassertCoordinatorOptions: reassertOptions}
+	if reassertOptions {
+		if coordinator.Status != "running:healthy" {
+			return managedBackendRolloutIdentity{}, errors.New("cannot reassert coordinator options while the coordinator is not healthy")
+		}
+		deployment, err := s.latestManagedApplicationDeployment(coordinator.UUID)
+		if err != nil {
+			return managedBackendRolloutIdentity{}, err
+		}
+		// The application pin can already be staged after a failed dispatch.
+		// Bind the actual finished deployment, not that mutable metadata.
+		if err := requireManagedDeployment("coordinator", deployment, ""); err != nil {
+			return managedBackendRolloutIdentity{}, err
+		}
+		identity.CoordinatorDeploymentID = deployment.DeploymentUUID
+	}
+	return identity, nil
 }
 
 func rolloutIdentityArgs(identity managedBackendRolloutIdentity) map[string]string {
 	return map[string]string{
-		"rollout":                managedBackendRolloutMarker,
-		"previous_commit":        identity.Previous.Commit,
-		"previous_protocol":      identity.Previous.ProtocolVersion,
-		"previous_tool_count":    fmt.Sprint(identity.Previous.ToolCount),
-		"previous_catalog_hash":  identity.Previous.CatalogHash,
-		"candidate_commit":       identity.Candidate.Commit,
-		"candidate_protocol":     identity.Candidate.ProtocolVersion,
-		"candidate_tool_count":   fmt.Sprint(identity.Candidate.ToolCount),
-		"candidate_catalog_hash": identity.Candidate.CatalogHash,
-		"front_commit":           identity.FrontCommit,
-		"front_app":              identity.FrontID,
-		"rollback_branch_sha":    identity.RollbackSHA,
-		"rollback_branch_exists": fmt.Sprint(identity.RollbackRef),
-		"coordinator_app":        identity.CoordinatorID,
-		"checks_source":          identity.Evidence.Source,
-		"checks_passed":          fmt.Sprint(identity.Evidence.Passed),
+		"rollout":                      managedBackendRolloutMarker,
+		"previous_commit":              identity.Previous.Commit,
+		"previous_protocol":            identity.Previous.ProtocolVersion,
+		"previous_tool_count":          fmt.Sprint(identity.Previous.ToolCount),
+		"previous_catalog_hash":        identity.Previous.CatalogHash,
+		"candidate_commit":             identity.Candidate.Commit,
+		"candidate_protocol":           identity.Candidate.ProtocolVersion,
+		"candidate_tool_count":         fmt.Sprint(identity.Candidate.ToolCount),
+		"candidate_catalog_hash":       identity.Candidate.CatalogHash,
+		"front_commit":                 identity.FrontCommit,
+		"front_app":                    identity.FrontID,
+		"rollback_branch_sha":          identity.RollbackSHA,
+		"rollback_branch_exists":       fmt.Sprint(identity.RollbackRef),
+		"coordinator_app":              identity.CoordinatorID,
+		"coordinator_reassert_options": fmt.Sprint(identity.ReassertCoordinatorOptions),
+		"coordinator_deployment":       identity.CoordinatorDeploymentID,
+		"checks_source":                identity.Evidence.Source,
+		"checks_passed":                fmt.Sprint(identity.Evidence.Passed),
 	}
 }
 
@@ -339,11 +407,15 @@ func (s *PlatformCapability) managedBackendRolloutPreview(app platformApplicatio
 		return "", err
 	}
 	changed := identity.Previous.CatalogHash != identity.Candidate.CatalogHash
-	return fmt.Sprintf("app: %s\nname: %s\nrepository: %s\nbranch: %s\nprevious_commit: %s\ncandidate_commit: %s\nprotocol: %s\nprevious_tool_count: %d\ncandidate_tool_count: %d\nprevious_catalog_hash: %s\ncandidate_catalog_hash: %s\ncatalog_changed: %t\nchecks_source: %s\nchecks_passed: %d\nrollback_branch: %s\nrollback_branch_sha: %s\ncoordinator_application_uuid: %s\neffect: fast-forward the fixed rollback branch to the running backend, then execute one durable stop-first catalog-aware rollout; direct Coolify deployment is forbidden\nplan_id: %s\nexpiry: %s\n",
+	options := "verified"
+	if identity.ReassertCoordinatorOptions {
+		options = "unobservable; reassert " + managedFrontDoorCoordinatorDockerOptions + " before coordinator deployment"
+	}
+	return fmt.Sprintf("app: %s\nname: %s\nrepository: %s\nbranch: %s\nprevious_commit: %s\ncandidate_commit: %s\nprotocol: %s\nprevious_tool_count: %d\ncandidate_tool_count: %d\nprevious_catalog_hash: %s\ncandidate_catalog_hash: %s\ncatalog_changed: %t\nchecks_source: %s\nchecks_passed: %d\nrollback_branch: %s\nrollback_branch_sha: %s\ncoordinator_application_uuid: %s\ncoordinator_docker_options: %s\neffect: fast-forward the fixed rollback branch to the running backend, then execute one durable stop-first catalog-aware rollout; direct Coolify deployment is forbidden\nplan_id: %s\nexpiry: %s\n",
 		app.UUID, app.Name, app.repo(), app.branch(), identity.Previous.Commit, identity.Candidate.Commit,
 		identity.Candidate.ProtocolVersion, identity.Previous.ToolCount, identity.Candidate.ToolCount,
 		identity.Previous.CatalogHash, identity.Candidate.CatalogHash, changed, identity.Evidence.Source,
-		identity.Evidence.Passed, managedBackendRollbackBranch, identity.RollbackSHA, identity.CoordinatorID, plan.ID, plan.ExpiresAt.Format(time.RFC3339)), nil
+		identity.Evidence.Passed, managedBackendRollbackBranch, identity.RollbackSHA, identity.CoordinatorID, options, plan.ID, plan.ExpiresAt.Format(time.RFC3339)), nil
 }
 
 func (s *PlatformCapability) executeManagedBackendRollout(plan ActionPlan) (string, error) {
@@ -372,11 +444,17 @@ func (s *PlatformCapability) executeManagedBackendRollout(plan ActionPlan) (stri
 	if identity.Previous != previous || identity.Candidate != candidate || identity.FrontCommit != plan.Args["front_commit"] || identity.FrontID != plan.Args["front_app"] || identity.CoordinatorID != plan.Args["coordinator_app"] || identity.Evidence.Source != plan.Args["checks_source"] || fmt.Sprint(identity.Evidence.Passed) != plan.Args["checks_passed"] || identity.RollbackSHA != plan.Args["rollback_branch_sha"] || fmt.Sprint(identity.RollbackRef) != plan.Args["rollback_branch_exists"] {
 		return "", errors.New("managed backend rollout identity changed after preview")
 	}
+	if fmt.Sprint(identity.ReassertCoordinatorOptions) != plan.Args["coordinator_reassert_options"] || identity.CoordinatorDeploymentID != plan.Args["coordinator_deployment"] {
+		return "", errors.New("managed coordinator deployment or options visibility changed after preview")
+	}
 	if err := s.github.ensureManagedRollbackBranch(context.Background(), identity.RollbackSHA, identity.RollbackRef, previous.Commit); err != nil {
 		return "", err
 	}
 	coordinatorCoolifyURL, err := s.managedFrontDoorCoordinatorCoolifyURL()
 	if err != nil {
+		return "", err
+	}
+	if err := s.pinManagedBackendCoordinator(context.Background(), identity); err != nil {
 		return "", err
 	}
 	status, body, err := s.coolify.request(context.Background(), http.MethodPatch, "/api/v1/applications/"+url.PathEscape(app.UUID), map[string]any{
@@ -387,15 +465,6 @@ func (s *PlatformCapability) executeManagedBackendRollout(plan ActionPlan) (stri
 			return "", err
 		}
 		return "", fmt.Errorf("managed backend deployment gate -> HTTP %d: %s", status, s.coolifySafe(body))
-	}
-	status, body, err = s.coolify.request(context.Background(), http.MethodPatch, "/api/v1/applications/"+url.PathEscape(identity.CoordinatorID), map[string]any{
-		"git_commit_sha": candidate.Commit, "is_auto_deploy_enabled": false, "instant_deploy": false,
-	})
-	if err != nil || status < 200 || status >= 300 {
-		if err != nil {
-			return "", err
-		}
-		return "", fmt.Errorf("managed coordinator commit pin -> HTTP %d: %s", status, s.coolifySafe(body))
 	}
 	requestBody, err := json.Marshal(catalogrollout.Request{RequestID: plan.ID, Previous: previous, Candidate: candidate})
 	if err != nil {
