@@ -116,6 +116,17 @@ rollout state is terminal. A successful rollout ends with:
 - OAuth discovery valid;
 - real MCP smoke valid.
 
+To verify the normal path without host access, start with a candidate that differs
+from the running backend. Record the previous commit and journal revision, execute
+the reviewed plan once, and record the returned coordinator deployment ID. Require
+that deployment to finish on the candidate and `platform_front_door_transition_status`
+to report a newer catalog revision in `succeeded/complete`. Verify the candidate
+through a fresh `system_runtime_info` call at the official MCP endpoint.
+During stop-first replacement the MCP status tools may also be briefly unavailable.
+Resume read-only status checks after reconnecting; a missing response is not evidence
+that dispatch failed. If host-side intervention was needed, record a recovery, not a
+successful test of the normal path.
+
 The coordinator allows up to 20 minutes for each normal Coolify deployment to reach a
 terminal state. This covers clean, single-core production builds while keeping the
 deployment phase finite; expiry enters the existing compensation path.
