@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,91 @@ import (
 
 	"github.com/charle-z/mcp-devbox/internal/config"
 )
+
+func TestManagedBackendCoordinatorDockerOptionVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name, optionField, health string
+		wantReassert, wantError   bool
+	}{
+		{name: "Coolify redacts field", health: "/readyz", wantReassert: true},
+		{name: "exact", health: "/readyz", optionField: `,"custom_docker_run_options":"--add-host host.docker.internal:host-gateway"`},
+		{name: "visible drift", health: "/readyz", optionField: `,"custom_docker_run_options":"--privileged"`, wantError: true},
+		{name: "visible empty", health: "/readyz", optionField: `,"custom_docker_run_options":""`, wantError: true},
+		{name: "visible null", health: "/readyz", optionField: `,"custom_docker_run_options":null`, wantError: true},
+		{name: "other field drift", health: "/healthz", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/v1/applications/coord1" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				_, _ = w.Write([]byte(`{"uuid":"coord1","name":"mcp-devbox-front-door-coordinator-managed","git_repository":"acme/aeontra","git_branch":"main","build_pack":"dockerfile","dockerfile_location":"/Dockerfile.front-door-coordinator","ports_exposes":"8766","health_check_path":"` + tc.health + `"` + tc.optionField + `}`))
+			}))
+			defer server.Close()
+			service, _ := newTestService(t, config.ModeAllow)
+			service.WithGitHub(NewGitHubClient(server.URL, "token", "acme", "org", "private"))
+			service.WithCoolify(NewCoolifyClient(server.URL, "token", nil))
+			p := service.PlatformCapability
+			app, err := p.getManagedApplication("coord1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reassert, err := p.managedBackendCoordinatorOptions(app)
+			if reassert != tc.wantReassert || (err != nil) != tc.wantError {
+				t.Fatalf("reassert=%t err=%v; want reassert=%t error=%t", reassert, err, tc.wantReassert, tc.wantError)
+			}
+			if tc.wantReassert && p.validateManagedFrontDoorCoordinatorApp(app) == nil {
+				t.Fatal("redacted field must not pass the strict coordinator contract")
+			}
+		})
+	}
+}
+
+func TestPinManagedBackendCoordinatorReassertsOnlyApprovedOption(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name, ack, optionField, readSHA string
+		status                          int
+		wantError                       bool
+	}{
+		{name: "saved and still redacted", status: 200, ack: `{"uuid":"coord1"}`, readSHA: sha},
+		{name: "rejected write", status: 422, wantError: true},
+		{name: "wrong acknowledgement", status: 200, ack: `{"uuid":"coord2"}`, wantError: true},
+		{name: "failed readback pin", status: 200, ack: `{"uuid":"coord1"}`, readSHA: strings.Repeat("b", 40), wantError: true},
+		{name: "visible readback contradiction", status: 200, ack: `{"uuid":"coord1"}`, readSHA: sha, optionField: `,"custom_docker_run_options":"--privileged"`, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/applications/coord1":
+					var got map[string]any
+					want := map[string]any{"git_commit_sha": sha, "is_auto_deploy_enabled": false, "instant_deploy": false, "custom_docker_run_options": managedFrontDoorCoordinatorDockerOptions}
+					if err := json.NewDecoder(r.Body).Decode(&got); err != nil || !maps.Equal(got, want) {
+						t.Errorf("unexpected coordinator patch: %v (%v)", got, err)
+					}
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.ack))
+				case r.Method == http.MethodGet && r.URL.Path == "/api/v1/applications/coord1" && tc.readSHA != "":
+					_, _ = w.Write([]byte(`{"uuid":"coord1","name":"mcp-devbox-front-door-coordinator-managed","git_repository":"acme/aeontra","git_branch":"main","build_pack":"dockerfile","dockerfile_location":"/Dockerfile.front-door-coordinator","ports_exposes":"8766","health_check_path":"/readyz","git_commit_sha":"` + tc.readSHA + `"` + tc.optionField + `}`))
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			service, _ := newTestService(t, config.ModeAllow)
+			service.WithGitHub(NewGitHubClient(server.URL, "token", "acme", "org", "private"))
+			service.WithCoolify(NewCoolifyClient(server.URL, "token", nil))
+			identity := managedBackendRolloutIdentity{CoordinatorID: "coord1", ReassertCoordinatorOptions: true}
+			identity.Candidate.Commit = sha
+			if err := service.PlatformCapability.pinManagedBackendCoordinator(t.Context(), identity); (err != nil) != tc.wantError {
+				t.Fatalf("err=%v; want error=%t", err, tc.wantError)
+			}
+		})
+	}
+}
 
 func TestManagedDeploymentCapabilityBlocksForceBackendDeployment(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

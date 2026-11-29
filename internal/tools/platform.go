@@ -49,6 +49,8 @@ type platformApplication struct {
 	HealthcheckPath  string `json:"health_check_path"`
 	DestinationUUID  string `json:"destination_uuid"`
 	DockerRunOptions string `json:"custom_docker_run_options"`
+
+	dockerRunOptionsOmitted bool
 }
 
 func (a platformApplication) repo() string {

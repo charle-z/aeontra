@@ -238,6 +238,10 @@ upstream `logs` fields are ignored by the bounded decoder and are never returned
    the coordinator. It does not patch facade or backend domains.
 5. platform_front_door_transition_status reads the bounded published journal and the
    current fixed topology without exposing environment values or credentials.
+   `contract: unobservable` means Coolify omitted the Docker options field while
+   the other checked metadata and storage matched. It is not a passing topology
+   preflight. See [catalog-aware backend rollout](catalog-aware-backend-rollout.md)
+   for the fixed option applied by an approved backend deploy plan.
 
 Startup readiness exposes only closed diagnostic codes. Private host-gateway transport
 failures distinguish an invalid fixed target, gateway resolution, address-policy
