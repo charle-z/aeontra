@@ -52,6 +52,18 @@ func TestNativeProviderSeparatesPersistenceFromIndexing(t *testing.T) {
 	if err != nil || len(hits) != 1 || hits[0].Slug != draft.Slug {
 		t.Fatalf("acknowledged index update not searchable: %+v %v", hits, err)
 	}
+	read, err := provider.Read(ctx, access, draft.Slug)
+	if err != nil || read.Note.Body != draft.Body || read.Note.Metadata.Title != draft.Title {
+		t.Fatalf("native read=%+v err=%v", read, err)
+	}
+	status, err := provider.Status(ctx, access)
+	if err != nil || !status.Ready || status.NoteCount != 1 {
+		t.Fatalf("native status=%+v err=%v", status, err)
+	}
+	digest, err := provider.Context(ctx, access, 1)
+	if err != nil || !strings.Contains(digest, draft.Slug) || strings.Contains(digest, draft.Body) {
+		t.Fatalf("native context does not preserve digest boundaries: %v", err)
+	}
 }
 
 func TestWriteAgentAtomicallyCreatesAndUpdatesOneCommitPerSuccess(t *testing.T) {
