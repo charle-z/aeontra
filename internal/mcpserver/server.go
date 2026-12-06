@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -319,7 +320,7 @@ func (s *Server) callToolObservedSession(req rpcRequest, transport observability
 		// diagnostic output returned alongside the error; validation/build tools
 		// commonly return the failing command's log plus a non-zero status.
 		message := err.Error()
-		if text != "" {
+		if text != "" && !strings.HasPrefix(params.Name, "brain_") {
 			message = text + "\n\nError: " + err.Error()
 		}
 		message, stageErr := s.compactLargeToolResult(params.Name, message, true)
@@ -347,7 +348,9 @@ func (s *Server) callToolObservedSession(req rpcRequest, transport observability
 }
 
 func (s *Server) compactLargeToolResult(tool, text string, failed bool) (string, error) {
-	if len([]byte(text)) <= largeResultThresholdBytes {
+	// Brain replies are scoped to the caller, never copied to the shared
+	// result archive or its cross-operation substring search.
+	if strings.HasPrefix(tool, "brain_") || len([]byte(text)) <= largeResultThresholdBytes {
 		return text, nil
 	}
 	metadata, configured, err := s.svc.StageToolResult(tool, text, failed)
