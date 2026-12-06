@@ -158,9 +158,13 @@ func (s *Service) WithMaintainerProfile(profile string) *Service {
 
 // WithBrainStore attaches one already-validated isolated Brain store at startup. The
 // store root is never added to repository policy roots.
-func (s *Service) WithBrainStore(store *brainpkg.Store) *Service {
-	s.BrainCapability.configureStore(store)
-	return s
+func (s *Service) WithBrainStore(store *brainpkg.Store) error {
+	if store == nil {
+		return ErrBrainNotConfigured
+	}
+	return s.BrainCapability.BindBrainProvider(brainpkg.NewNativeProvider(store), brainpkg.Access{
+		Scope: "instance", Principal: "aeontra-service",
+	}, 0)
 }
 
 // redact applies content-level secret scanning to any output before return.

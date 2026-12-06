@@ -53,13 +53,19 @@ type SearchResult struct {
 
 // IndexStatus describes only bounded derived cache state, never private paths.
 type IndexStatus struct {
-	Ready           bool   `json:"ready"`
-	SchemaVersion   int    `json:"schema_version"`
-	NoteCount       int    `json:"note_count"`
-	SourceBytes     int64  `json:"source_bytes"`
-	LinkCount       int    `json:"link_count"`
-	BrokenLinkCount int    `json:"broken_link_count"`
-	IndexedAt       string `json:"indexed_at,omitempty"`
+	Ready           bool                  `json:"ready"`
+	SchemaVersion   int                   `json:"schema_version"`
+	NoteCount       int                   `json:"note_count"`
+	SourceBytes     int64                 `json:"source_bytes"`
+	LinkCount       int                   `json:"link_count"`
+	BrokenLinkCount int                   `json:"broken_link_count"`
+	IndexedAt       string                `json:"indexed_at,omitempty"`
+	Pending         *ExternalIndexPending `json:"external_pending,omitempty"`
+}
+
+type ExternalIndexPending struct {
+	Lexical int `json:"lexical"`
+	Vector  int `json:"vector"`
 }
 
 type Index struct {

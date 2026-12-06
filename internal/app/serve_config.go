@@ -32,6 +32,7 @@ type serveOptions struct {
 	HTTPAddr        string
 	HTTPToken       string
 	BrainRoot       string
+	ExternalBrain   *externalBrainSettings
 	TaskRoot        string
 	StateRoot       string
 	ConsoleTimezone string
@@ -129,6 +130,10 @@ func parseServeOptions(args []string, output io.Writer) (serveOptions, error) {
 	if err != nil {
 		return serveOptions{}, err
 	}
+	externalBrain, err := selectBrainProvider(os.Getenv)
+	if err != nil {
+		return serveOptions{}, err
+	}
 	brainRoot, err := resolveBrainRoot(os.Getenv(brainRootEnv))
 	if err != nil {
 		return serveOptions{}, err
@@ -151,6 +156,7 @@ func parseServeOptions(args []string, output io.Writer) (serveOptions, error) {
 		HTTPAddr:        *httpAddr,
 		HTTPToken:       *httpToken,
 		BrainRoot:       brainRoot,
+		ExternalBrain:   externalBrain,
 		TaskRoot:        taskRoot,
 		StateRoot:       stateRoot,
 		ConsoleTimezone: consoleTimezone,

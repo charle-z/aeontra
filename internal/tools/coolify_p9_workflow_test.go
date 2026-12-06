@@ -107,3 +107,19 @@ func TestCoolifySetEnvBrainStorageConflictStopsBeforeEnvWrite(t *testing.T) {
 		t.Fatalf("conflict must stop after storage list, requests=%d", requests)
 	}
 }
+
+// The legacy native volume workflow remains supported, but changing provider
+// settings must be out-of-band even for a maintainer-authorized application.
+func TestCoolifySetEnvDeniesBrainProviderSettingsBeforeHTTP(t *testing.T) {
+	service, _ := newTestService(t, config.ModeAllow)
+	service.WithMaintainerProfile(MaintainerProfileCharleZProduction)
+	service.WithCoolify(fakeCoolify(t, "https://coolify.example.com", "tok", []string{p9BrainAppUUID}, func(*http.Request) (*http.Response, error) {
+		t.Fatal("attempted Coolify API call for operator-managed Brain setting")
+		return nil, nil
+	}))
+	for _, key := range []string{"MCP_DEVBOX_BRAIN_PROVIDER", "MCP_DEVBOX_BRAIN_EXTERNAL_ENDPOINT", "MCP_DEVBOX_BRAIN_EXTERNAL_CREDENTIAL_FILE"} {
+		if _, err := service.CoolifySetEnv(p9BrainAppUUID, map[string]string{key: "private-value", "UNRELATED": "value"}, true); err == nil || !strings.Contains(err.Error(), "operator-managed") {
+			t.Fatalf("%s: expected operator restriction, got %v", key, err)
+		}
+	}
+}

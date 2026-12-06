@@ -437,6 +437,7 @@ session. See `docs/runbooks/brain-operations.md`.
 Brain schemas are closed (`additionalProperties=false`) and enforce slug, author,
 type, date, query, result and content bounds. Secret-shaped agent writes are rejected;
 manual source content is redacted before cache insertion and again before return.
+Brain replies are returned inline and are not copied to the general result archive.
 
 ## Memory, notes, sandbox, and privileged profiles
 

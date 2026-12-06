@@ -116,7 +116,9 @@ A private body.
 	if _, err := store.Reindex(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	service.WithBrainStore(store)
+	if err := service.WithBrainStore(store); err != nil {
+		t.Fatal(err)
+	}
 	server := New(service)
 
 	snapshot, err := server.consoleDataProvider("", nil, nil)(context.Background())

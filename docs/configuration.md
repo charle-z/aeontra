@@ -398,6 +398,7 @@ routes. This is the recommended deployment for a marketing domain.
 | `MCP_DEVBOX_STATE_ROOT` | all durable server state | Recommended in production; sensitive path | user-configuration state keyed by primary-root digest; absolute path disjoint from every repository root | `/state`; persistent volume outside the repository jail | Missing uses the private user-level default. Relative, root, NUL, or repository-overlapping paths fail startup. |
 | `MCP_DEVBOX_TASK_ROOT` | durable task journal | Optional; sensitive path | none outside image; image `/state/tasks`; absolute path | `/state/tasks`; `/state` volume | Missing disables the task journal. Invalid path or open failure fails startup. |
 | `MCP_DEVBOX_BRAIN_ROOT` | Brain | Required to enable Brain; sensitive path | unset/disabled; absolute and disjoint from repo roots | `/brain`; dedicated volume | Missing leaves Brain tools registered but unavailable. Invalid source, permissions, overlap, Git, or index state fails startup. |
+| `MCP_DEVBOX_BRAIN_PROVIDER` | Brain provider selection | Optional, operator-managed | unset/`native` or explicit `external` | unset for existing deployments | External startup requires an authenticated contract-v1 Brain with the pinned identity. It never falls back to the native store. |
 | `MCP_DEVBOX_ASSET_LIBRARY` | reviewed raster assets | Optional; sensitive operator-owned path | unset/disabled; absolute regular Linux JSON manifest outside all repository roots, same-UID private parent and file | `/state/assets/library.json`; parent `0700`, file `0600` or `0400` | Missing leaves asset tools unavailable. Invalid entries, ownership, permissions, symlink or overlap fail startup. The manifest is loaded once; MCP cannot change it. |
 | `MCP_DEVBOX_MAINTAINER_PROFILE` | repository-maintainer operations | Optional; not secret | unset/disabled or exact `charle-z-production` | maintainer-controlled platform env only | Missing is the portable default: fixed Front Door, production backend, Brain deployment, and official Edge-release maintenance operations fail closed. Unsupported values fail startup. Third-party operators must leave it unset. |
 | `MCP_DEVBOX_OBSERVABILITY` | structured events | Optional; not secret | library default `stderr`; image `file`; `off`, `stderr`, `file`, `both` | `file`; platform env | Missing uses the applicable default. Invalid mode fails startup. |
@@ -412,6 +413,24 @@ open it; the bearer and origin are never printed to MCP stdio, observability, or
 Run `mcp-devbox grant --admin-file <that-private-file> ...` only from a local operator
 shell that can access the configured state root. Grant-admin state is always denied by
 repository read and search policy even if an administrator later misconfigures a path.
+
+#### External Brain settings
+
+These settings are ignored with the native provider. Configure them out of band;
+`coolify_set_env` cannot change the provider or these settings. Keep the credential
+and socket outside repository roots. See the [private cutover runbook](runbooks/external-brain-cutover.md).
+
+| `MCP_DEVBOX_BRAIN_EXTERNAL_` suffix | Validation / default |
+|---|---|
+| `ENDPOINT` | Private HTTPS or `http://127.0.0.1:<port>/mcp`; exact `/mcp` path, no URL credentials, query, or fragment. The reader on `38181` and tunnel `18581` are not writable endpoints. |
+| `SOCKET` | Optional absolute Unix socket for an HTTP loopback endpoint. With this setting there is no TCP dial to the URL. |
+| `CREDENTIAL_FILE` | Absolute path to a private, owner-only file. The value is a path, not the bearer. |
+| `SCOPE`, `PRINCIPAL` | Operator-owned lowercase kebab-case IDs, 1–64 bytes. Provision the bearer for this project and principal only. |
+| `BRAIN_ID` | UUID of the expected ledger, from private initialization or status. |
+| `TIMEOUT` | Positive Go duration up to `30s`; defaults to `10s` for an operation including any retry. |
+| `MAX_REQUEST_BYTES` | Positive integer up to 256 KiB, the default. |
+| `MAX_RESPONSE_BYTES` | Positive integer up to 1 MiB, the default. |
+| `ALLOW_READ`, `ALLOW_WRITE` | External activation requires explicit `ALLOW_READ=true`. Writes also require `ALLOW_WRITE=true` and the server capability. |
 
 ### GitHub adapter
 

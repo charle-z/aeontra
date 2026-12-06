@@ -79,7 +79,9 @@ func TestBrainCapabilityDisabledFailsClosedUniformly(t *testing.T) {
 func TestBrainCapabilityUsesIsolatedStoreAndSafeAudit(t *testing.T) {
 	service, store, auditBuffer, _, brainRoot := newBrainCapabilityTestService(t)
 	defer service.BrainCapability.Close()
-	service.WithBrainStore(store)
+	if err := service.WithBrainStore(store); err != nil {
+		t.Fatal(err)
+	}
 	if !service.BrainCapability.Available() {
 		t.Fatal("Brain capability is unavailable")
 	}
@@ -153,7 +155,9 @@ Staticcheck race CodeQL and container gate.
 
 func TestBrainCapabilityCloseDisablesAndClosesStore(t *testing.T) {
 	service, store, _, _, _ := newBrainCapabilityTestService(t)
-	service.WithBrainStore(store)
+	if err := service.WithBrainStore(store); err != nil {
+		t.Fatal(err)
+	}
 	if err := service.BrainCapability.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +178,9 @@ func TestBrainCapabilityCloseDisablesAndClosesStore(t *testing.T) {
 func TestBrainCapabilityRejectsUnknownIndexActionWithoutAuditLeak(t *testing.T) {
 	service, store, auditBuffer, _, _ := newBrainCapabilityTestService(t)
 	defer service.BrainCapability.Close()
-	service.WithBrainStore(store)
+	if err := service.WithBrainStore(store); err != nil {
+		t.Fatal(err)
+	}
 	canary := "github_pat_0123456789abcdefghijklmnopQRSTUV"
 	if _, err := service.BrainIndex(context.Background(), "unknown-"+canary); err == nil || strings.Contains(err.Error(), canary) {
 		t.Fatalf("unknown action error=%v", err)

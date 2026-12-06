@@ -85,3 +85,24 @@ func TestSmallToolOutputRemainsCompatible(t *testing.T) {
 		t.Fatalf("text=%q isError=%v", text, isError)
 	}
 }
+
+func TestBrainResultsNeverEnterSharedResultStore(t *testing.T) {
+	server, service := newResultStagingServer(t)
+	for _, name := range []string{"brain_read", "brain_write"} {
+		for _, failed := range []bool{false, true} {
+			server.table[name] = toolEntry{handler: func(json.RawMessage) (string, error) {
+				data := "private-brain-canary " + strings.Repeat("x", largeResultThresholdBytes)
+				if failed {
+					return data, errors.New("brain operation failed")
+				}
+				return data, nil
+			}}
+			text, isError := callToolText(t, server, name)
+			found, err := service.ResultFind("private-brain-canary", 20)
+			if err != nil || found != "[]" || strings.Contains(text, `"result_ref"`) || isError != failed ||
+				strings.Contains(text, "private-brain-canary") == failed {
+				t.Fatalf("%s failed=%t: private result escaped or response semantics changed", name, failed)
+			}
+		}
+	}
+}

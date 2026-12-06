@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/charle-z/mcp-devbox/internal/audit"
+	"github.com/charle-z/mcp-devbox/internal/config"
 )
 
 // coolifyUUIDRe restricts the app identifier the agent may pass to a safe, opaque
@@ -359,6 +360,11 @@ func (s *PlatformCapability) CoolifySetEnv(app string, vars map[string]string, a
 	}
 	keys := make([]string, 0, len(vars))
 	for k := range vars {
+		if k == config.BrainProviderEnv || strings.HasPrefix(k, config.BrainExternalEnvPrefix) {
+			err := fmt.Errorf("brain provider settings are operator-managed")
+			sp.Finish(audit.Deny, "coolify_set_env brain provider settings", nil, err)
+			return "", err
+		}
 		if !validEnvKey(k) {
 			err := fmt.Errorf("invalid env key %q", k)
 			sp.Finish(audit.Deny, "coolify_set_env "+app, nil, err)

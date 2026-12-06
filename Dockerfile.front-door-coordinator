@@ -15,6 +15,7 @@ RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
 FROM cgr.dev/chainguard/wolfi-base:latest@sha256:5172a213d2bba8b1c9ca11957db65562b52b0f9844583a0347318ea5fd8e3aa5
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates=20261020-r1 ca-certificates-bundle=20261020-r1 curl libbrotlicommon1=1.2.1-r4 libbrotlidec1=1.2.1-r4 libbrotlienc1=1.2.1-r4 libcurl-openssl4=8.23.0-r4 su-exec glibc-2.44=2.44-r30 glibc-2.44-locale-posix=2.44-r30 ld-linux-2.44=2.44-r30 libcrypt1-2.44=2.44-r30 libssl3=3.6.5-r5 libcrypto3=3.6.5-r5 \
+       openssl-4.0-libcrypto=4.0.4-r0 openssl-4.0-libssl=4.0.4-r0 \
     && addgroup -S -g 10003 mcpcoord \
     && adduser -S -D -H -u 10003 -G mcpcoord mcpcoord \
     && mkdir -p /coordinator-state \

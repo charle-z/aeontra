@@ -12,58 +12,63 @@ import (
 // path in the local Brain Git repository. The operation is serialized and restores the
 // prior source state if Git cannot publish the new commit.
 func (s *Store) WriteAgent(ctx context.Context, draft AgentDraft) (Note, error) {
+	receipt, err := s.writeAgent(ctx, draft)
+	return receipt.Note, err
+}
+
+func (s *Store) writeAgent(ctx context.Context, draft AgentDraft) (WriteReceipt, error) {
 	if s == nil || s.jail == nil {
-		return Note{}, errors.New("brain: store is unavailable")
+		return WriteReceipt{}, errors.New("brain: store is unavailable")
 	}
 	if ctx == nil {
-		return Note{}, errors.New("brain: context is required")
+		return WriteReceipt{}, errors.New("brain: context is required")
 	}
 	if ctx.Err() != nil {
-		return Note{}, errors.New("brain: write request was cancelled")
+		return WriteReceipt{}, errors.New("brain: write request was cancelled")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {
-		return Note{}, errors.New("brain: write request was cancelled")
+		return WriteReceipt{}, errors.New("brain: write request was cancelled")
 	}
 	if s.git == nil {
-		return Note{}, errors.New("brain: local Git is not initialized")
+		return WriteReceipt{}, errors.New("brain: local Git is not initialized")
 	}
 	if err := s.git.verifyMetadata(); err != nil {
-		return Note{}, err
+		return WriteReceipt{}, err
 	}
 
 	target, err := s.AgentTarget(TrustWorking, draft.Slug)
 	if err != nil {
-		return Note{}, err
+		return WriteReceipt{}, err
 	}
 	curatedTarget, err := s.resolveTarget(TrustCurated, draft.Slug)
 	if err != nil {
-		return Note{}, err
+		return WriteReceipt{}, err
 	}
 	curatedExists, err := sourceExists(curatedTarget)
 	if err != nil {
-		return Note{}, err
+		return WriteReceipt{}, err
 	}
 	if curatedExists {
-		return Note{}, errors.New("brain: slug already exists in curated memory")
+		return WriteReceipt{}, errors.New("brain: slug already exists in curated memory")
 	}
 
 	prior, existed, existing, err := s.readWorkingRaw(target, draft.Slug)
 	if err != nil {
-		return Note{}, err
+		return WriteReceipt{}, err
 	}
 	now := s.now()
 	note, err := BuildAgentNote(draft, existing, now)
 	if err != nil {
-		return Note{}, err
+		return WriteReceipt{}, err
 	}
 	encoded := RenderNote(note)
 	s.indexMu.RLock()
 	defer s.indexMu.RUnlock()
 	index := s.index
 	if err := atomicWritePrivate(target, encoded); err != nil {
-		return Note{}, err
+		return WriteReceipt{}, err
 	}
 
 	criticalContext, cancel := context.WithTimeout(context.Background(), gitCriticalTimeout)
@@ -71,16 +76,16 @@ func (s *Store) WriteAgent(ctx context.Context, draft AgentDraft) (Note, error) 
 	if index != nil {
 		if err := index.upsert(criticalContext, note, int64(len(encoded))); err != nil {
 			if restoreErr := restoreSource(target, prior, existed); restoreErr != nil {
-				return Note{}, errors.New("brain: SQLite update failed and source rollback failed")
+				return WriteReceipt{}, errors.New("brain: SQLite update failed and source rollback failed")
 			}
-			return Note{}, errors.New("brain: SQLite incremental update failed")
+			return WriteReceipt{}, errors.New("brain: SQLite incremental update failed")
 		}
 	}
 
 	relative := filepath.ToSlash(filepath.Join(WorkingDir, draft.Slug+".md"))
 	if _, err := s.git.commitPath(criticalContext, relative, draft.Author, "brain: write "+draft.Slug, now); err != nil {
 		if restoreErr := restoreSource(target, prior, existed); restoreErr != nil {
-			return Note{}, errors.New("brain: local Git failed and source rollback failed")
+			return WriteReceipt{}, errors.New("brain: local Git failed and source rollback failed")
 		}
 		if index != nil {
 			rollbackContext, rollbackCancel := context.WithTimeout(context.Background(), gitCriticalTimeout)
@@ -92,12 +97,12 @@ func (s *Store) WriteAgent(ctx context.Context, draft AgentDraft) (Note, error) 
 				indexErr = index.delete(rollbackContext, draft.Slug)
 			}
 			if indexErr != nil {
-				return Note{}, errors.New("brain: local Git failed and index rollback failed")
+				return WriteReceipt{}, errors.New("brain: local Git failed and index rollback failed")
 			}
 		}
-		return Note{}, errors.New("brain: local Git write failed")
+		return WriteReceipt{}, errors.New("brain: local Git write failed")
 	}
-	return note, nil
+	return WriteReceipt{Note: note, Saved: true, Indexed: index != nil}, nil
 }
 
 func (s *Store) readWorkingRaw(target, slug string) ([]byte, bool, *Note, error) {

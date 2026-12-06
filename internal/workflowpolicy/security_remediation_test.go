@@ -124,7 +124,7 @@ func TestWolfiRuntimesSelectFixedOpenSSL(t *testing.T) {
 			if start := strings.LastIndex(runtime, "\nFROM "); start >= 0 {
 				runtime = runtime[start:]
 			}
-			for _, required := range []string{"libssl3=3.6.5-r5", "libcrypto3=3.6.5-r5"} {
+			for _, required := range []string{"libssl3=3.6.5-r5", "libcrypto3=3.6.5-r5", "openssl-4.0-libssl=4.0.4-r0", "openssl-4.0-libcrypto=4.0.4-r0"} {
 				if !strings.Contains(runtime, required) {
 					t.Errorf("final runtime must select the corrected OpenSSL package %q", required)
 				}

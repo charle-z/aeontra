@@ -46,6 +46,59 @@ func TestParseServeOptionsLoadsOptionalBrainRootFromEnvironment(t *testing.T) {
 	}
 }
 
+func TestExternalBrainSelectionFailsClosed(t *testing.T) {
+	t.Setenv("MCP_DEVBOX_BRAIN_PROVIDER", "external")
+	root := t.TempDir()
+	t.Setenv(brainRootEnv, filepath.Join(root, "native-brain"))
+	_, err := parseServeOptions([]string{"--root", root}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "external Brain provider is not configured") {
+		t.Fatalf("external provider selection = %v; want explicit not configured error", err)
+	}
+}
+
+func TestExternalBrainSettingsAreStagedWithoutOpeningCredentials(t *testing.T) {
+	const canary = "private-value"
+	vars := map[string]string{
+		externalBrainPrefix + "ENDPOINT":        "https://brain.invalid/mcp",
+		externalBrainPrefix + "CREDENTIAL_FILE": filepath.Join(t.TempDir(), "nonexistent-secret"),
+		externalBrainPrefix + "SCOPE":           "test-scope",
+		externalBrainPrefix + "BRAIN_ID":        "10000000-0000-4000-8000-000000000001",
+		externalBrainPrefix + "PRINCIPAL":       "aeontra-service",
+		externalBrainPrefix + "ALLOW_READ":      "true",
+		brainProviderEnv:                        "external",
+	}
+	getenv := func(key string) string { return vars[key] }
+	settings, err := loadExternalBrainSettings(getenv)
+	if err != nil || settings.Timeout != 10*time.Second || settings.MaxRequestBytes != 256<<10 ||
+		settings.MaxResponseBytes != 1<<20 || !settings.AllowRead || settings.AllowWrite ||
+		settings.Access != (brainpkg.Access{Scope: "test-scope", Principal: "aeontra-service"}) {
+		t.Fatalf("settings not staged correctly: %v", err)
+	}
+	if selected, err := selectBrainProvider(getenv); err != nil || selected == nil || *selected != settings {
+		t.Fatalf("external selection with complete metadata: %v", err)
+	}
+	for _, invalid := range []struct{ key, value string }{
+		{"ENDPOINT", "https://" + canary + "@brain.invalid/mcp"},
+		{"ENDPOINT", "https://brain.invalid/mcp?token=" + canary},
+		{"ENDPOINT", "http://127.0.0.1:38181/mcp"},
+		{"CREDENTIAL_FILE", canary}, {"SCOPE", canary + "/scope"},
+		{"TIMEOUT", "31s"}, {"MAX_REQUEST_BYTES", "1048577"}, {"ALLOW_WRITE", canary},
+	} {
+		key := externalBrainPrefix + invalid.key
+		prior := vars[key]
+		vars[key] = invalid.value
+		if _, err := loadExternalBrainSettings(getenv); err == nil || strings.Contains(err.Error(), canary) || !strings.Contains(err.Error(), key) {
+			t.Fatalf("invalid %s was not rejected safely", key)
+		}
+		vars[key] = prior
+	}
+	vars[externalBrainPrefix+"ENDPOINT"] = canary
+	vars[brainProviderEnv] = "native"
+	if selected, err := selectBrainProvider(getenv); err != nil || selected != nil {
+		t.Fatalf("inactive external settings changed native startup: %v", err)
+	}
+}
+
 func TestParseServeOptionsRejectsRelativeBrainRootWithoutEchoingValue(t *testing.T) {
 	clearRuntimeEnv(t)
 	secret := "github_pat_0123456789abcdefghijklmnopQRSTUV"

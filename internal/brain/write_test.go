@@ -23,6 +23,49 @@ func agentDraft(slug, author string) AgentDraft {
 	}
 }
 
+func TestNativeProviderSeparatesPersistenceFromIndexing(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "brain"), fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := NewNativeProvider(store)
+	t.Cleanup(func() { _ = provider.Close() })
+	if err := store.InitializeGit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	access := Access{Scope: "instance", Principal: "service"}
+	draft := agentDraft("receipt", "agent:test")
+	first, err := provider.Write(ctx, access, draft)
+	if err != nil || !first.Saved || first.Indexed {
+		t.Fatalf("persistence without index: %+v %v", first, err)
+	}
+	if err := store.OpenIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	draft.Title = "Indexed title"
+	second, err := provider.Write(ctx, access, draft)
+	if err != nil || !second.Saved || !second.Indexed {
+		t.Fatalf("persistence with index: %+v %v", second, err)
+	}
+	hits, err := provider.Search(ctx, access, draft.Title, 1)
+	if err != nil || len(hits) != 1 || hits[0].Slug != draft.Slug {
+		t.Fatalf("acknowledged index update not searchable: %+v %v", hits, err)
+	}
+	read, err := provider.Read(ctx, access, draft.Slug)
+	if err != nil || read.Note.Body != draft.Body || read.Note.Metadata.Title != draft.Title {
+		t.Fatalf("native read=%+v err=%v", read, err)
+	}
+	status, err := provider.Status(ctx, access)
+	if err != nil || !status.Ready || status.NoteCount != 1 {
+		t.Fatalf("native status=%+v err=%v", status, err)
+	}
+	digest, err := provider.Context(ctx, access, 1)
+	if err != nil || !strings.Contains(digest, draft.Slug) || strings.Contains(digest, draft.Body) {
+		t.Fatalf("native context does not preserve digest boundaries: %v", err)
+	}
+}
+
 func TestWriteAgentAtomicallyCreatesAndUpdatesOneCommitPerSuccess(t *testing.T) {
 	now := fixedNow
 	root := filepath.Join(t.TempDir(), "brain")
