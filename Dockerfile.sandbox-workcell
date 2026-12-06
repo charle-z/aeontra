@@ -21,6 +21,8 @@ RUN apk add --no-cache \
       libssl3=3.6.5-r5 \
       nodejs-24=24.22.3-r2 \
       npm=12.0.2-r0 \
+      openssl-4.0-libcrypto=4.0.4-r0 \
+      openssl-4.0-libssl=4.0.4-r0 \
       py3.14-pip=26.3-r0 \
       py3.14-pip-base=26.3-r0 \
       py3-pip-wheel=26.3-r0 \
@@ -93,5 +95,21 @@ RUN cache_archive=/tmp/http-cache-semantics-4.3.0.tgz \
  && test "$(node -p "require('/usr/lib/node_modules/npm/node_modules/http-cache-semantics/package.json').version")" = 4.3.0 \
  && test "$(find /usr/lib/node_modules/npm -path '*/http-cache-semantics/package.json' -type f | wc -l)" -eq 1 \
  && rm -rf "$cache_archive" /tmp/cache-unpack /tmp/npm-cache
+# npm and node-gyp still depend on the vulnerable tar 7 major line. Replace
+# both vendored copies with the same verified archive; keep the scan gate intact.
+RUN tar_archive=/tmp/tar-8.1.3.tgz \
+ && python3 -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+      https://registry.npmjs.org/tar/-/tar-8.1.3.tgz "$tar_archive" \
+ && printf '%s  %s\n' a2033bf728af32611dc8d82987d4fd151226bc018f0d401a167cd90b7f50972c "$tar_archive" \
+      | busybox sha256sum -c - \
+ && mkdir -p /tmp/tar-unpack \
+ && busybox tar -xzf "$tar_archive" -C /tmp/tar-unpack \
+ && for parent in npm node-gyp; do \
+      dir="/usr/lib/node_modules/$parent/node_modules/tar"; \
+      test -f "$dir/package.json" && rm -rf "$dir" && mkdir "$dir" \
+        && cp -a /tmp/tar-unpack/package/. "$dir/" || exit 1; \
+    done \
+ && test "$(find /usr/lib/node_modules -path '*/tar/package.json' -type f | wc -l)" -eq 2 \
+ && rm -rf "$tar_archive" /tmp/tar-unpack
 WORKDIR /workspace
 CMD ["/bin/bash"]
