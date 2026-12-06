@@ -57,11 +57,20 @@ archive if acceptance fails. Once external writes may have committed, fence both
 writers and make a fresh encrypted backup of the complete external home (including
 SQLite, revisions, receipts and any WAL). The original native archive is stale.
 
-Compare the preserved ledger with the cutover inventory. Export every post-cutover
-revision, including new notes and intermediate revisions, from canonical originals.
-Verify hashes and replay those versions in order into a new private copy of the
-native archive, never into the original. Retain independent copies of the export
-and external ledger, including receipt IDs used to resolve ambiguous outcomes.
+Compare the preserved ledger with the cutover inventory. Read `project`, `id`,
+`revision`, `hash`, `record` and `original` from the sealed copy's `revisions`
+table. Exclude the initial imported revisions by the cutover inventory, not by
+revision number: a note created after cutover starts at revision 1. Verify every
+`original` against `record.sourceSha256` and retain the exact export.
+
+Imported originals are Markdown; newly written originals are JSON with
+`metadata` and `body`. For native replay, render the latter as strict YAML
+frontmatter plus Markdown body. Map fields to the native schema, normalize UTC
+timestamps to canonical RFC3339Nano, and validate the slug, trust, review date,
+body and links before committing. Do not treat a JSON original as Markdown.
+Replay in commit order, preserving per-note revision order and committing each
+version to a **new private copy** of the native archive. Retain independent copies
+of the exact export and external ledger, including all retry receipts.
 Check each source and its history, run `git fsck`, rebuild the index, and verify
 counts, links and search before enabling writes. Fence the external writer before
 resuming the validated native copy. If reverse replay cannot be independently
