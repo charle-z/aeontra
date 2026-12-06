@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,32 +11,22 @@ import (
 	"github.com/charle-z/mcp-devbox/internal/brain"
 )
 
-var errExternalBrainNotConfigured = errors.New("external Brain provider is not configured: adapter is not available")
+var errExternalBrainNotConfigured = errors.New("external Brain provider is not configured")
 
-// External settings are validated without accessing the endpoint, credential file,
-// or native volume. These are deployment settings, not a remote API contract.
-type externalBrainSettings struct {
-	Endpoint         string
-	CredentialFile   string
-	Access           brain.Access
-	Timeout          time.Duration
-	MaxRequestBytes  int
-	MaxResponseBytes int
-	AllowRead        bool
-	AllowWrite       bool
-}
+type externalBrainSettings = brain.ExternalOptions
 
-func selectBrainProvider(getenv func(string) string) error {
+func selectBrainProvider(getenv func(string) string) (*externalBrainSettings, error) {
 	switch strings.TrimSpace(getenv(brainProviderEnv)) {
 	case "", "native":
-		return nil
+		return nil, nil
 	case "external":
-		if _, err := loadExternalBrainSettings(getenv); err != nil {
-			return fmt.Errorf("%w (%s)", errExternalBrainNotConfigured, err)
+		settings, err := loadExternalBrainSettings(getenv)
+		if err != nil {
+			return nil, fmt.Errorf("%w (%s)", errExternalBrainNotConfigured, err)
 		}
-		return errExternalBrainNotConfigured
+		return &settings, nil
 	default:
-		return fmt.Errorf("%s must be native or external", brainProviderEnv)
+		return nil, fmt.Errorf("%s must be native or external", brainProviderEnv)
 	}
 }
 
@@ -48,24 +37,28 @@ func loadExternalBrainSettings(getenv func(string) string) (externalBrainSetting
 	}
 	settings := externalBrainSettings{
 		Endpoint:       value("ENDPOINT"),
+		Socket:         value("SOCKET"),
+		BrainID:        value("BRAIN_ID"),
 		CredentialFile: value("CREDENTIAL_FILE"),
 		Access:         brain.Access{Scope: value("SCOPE"), Principal: value("PRINCIPAL")},
-		Timeout:        5 * time.Second, MaxRequestBytes: 64 << 10, MaxResponseBytes: 256 << 10,
+		Timeout:        10 * time.Second, MaxRequestBytes: 256 << 10, MaxResponseBytes: 1 << 20,
 	}
-	endpoint, err := url.Parse(settings.Endpoint)
-	if err != nil || len(settings.Endpoint) > 2048 || endpoint.Scheme != "https" || endpoint.Hostname() == "" ||
-		endpoint.User != nil || endpoint.ForceQuery || endpoint.RawQuery != "" || strings.Contains(settings.Endpoint, "#") {
+	if err := brain.ValidateExternalEndpoint(settings.Endpoint, settings.Socket); err != nil {
 		return invalid("ENDPOINT")
 	}
 	if !filepath.IsAbs(settings.CredentialFile) || strings.ContainsAny(settings.CredentialFile, "\x00\r\n") {
 		return invalid("CREDENTIAL_FILE")
 	}
-	if !validBrainExternalIdentity(settings.Access.Scope) {
+	if brain.ValidateSlug(settings.Access.Scope) != nil {
 		return invalid("SCOPE")
 	}
-	if !validBrainExternalIdentity(settings.Access.Principal) {
+	if brain.ValidateSlug(settings.Access.Principal) != nil {
 		return invalid("PRINCIPAL")
 	}
+	if settings.BrainID == "" {
+		return invalid("BRAIN_ID")
+	}
+	var err error
 	if raw := value("TIMEOUT"); raw != "" {
 		settings.Timeout, err = time.ParseDuration(raw)
 		if err != nil || settings.Timeout <= 0 || settings.Timeout > 30*time.Second {
@@ -77,8 +70,8 @@ func loadExternalBrainSettings(getenv func(string) string) (externalBrainSetting
 		out *int
 		max int
 	}{
-		{"MAX_REQUEST_BYTES", &settings.MaxRequestBytes, 1 << 20},
-		{"MAX_RESPONSE_BYTES", &settings.MaxResponseBytes, 4 << 20},
+		{"MAX_REQUEST_BYTES", &settings.MaxRequestBytes, 256 << 10},
+		{"MAX_RESPONSE_BYTES", &settings.MaxResponseBytes, 1 << 20},
 	} {
 		if raw := value(limit.key); raw != "" {
 			*limit.out, err = strconv.Atoi(raw)
@@ -99,17 +92,8 @@ func loadExternalBrainSettings(getenv func(string) string) (externalBrainSetting
 			return invalid(capability.key)
 		}
 	}
+	if !settings.AllowRead {
+		return invalid("ALLOW_READ")
+	}
 	return settings, nil
-}
-
-func validBrainExternalIdentity(value string) bool {
-	if len(value) == 0 || len(value) > 128 {
-		return false
-	}
-	for _, c := range value {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-._:", c)) {
-			return false
-		}
-	}
-	return true
 }

@@ -160,7 +160,7 @@ func buildRuntime(opts serveOptions) (*appRuntime, error) {
 		_ = logger.Close()
 		return nil, err
 	}
-	service, err := buildToolService(opts.Config, pol, logger, primary, opts.BrainRoot, stateRoot)
+	service, err := buildToolService(opts.Config, pol, logger, primary, opts.BrainRoot, stateRoot, opts.ExternalBrain)
 	if err != nil {
 		_ = metrics.Close()
 		_ = observer.Close()
@@ -379,7 +379,7 @@ func buildTaskJournal(root string) (*taskjournal.Journal, error) {
 	return journal, nil
 }
 
-func buildToolService(cfg config.Config, pol *policy.Policy, logger *audit.Logger, primary, brainRoot, stateRoot string) (*tools.Service, error) {
+func buildToolService(cfg config.Config, pol *policy.Policy, logger *audit.Logger, primary, brainRoot, stateRoot string, externalBrain *externalBrainSettings) (*tools.Service, error) {
 	assetLibrary, err := buildAssetLibrary(pol.Roots())
 	if err != nil {
 		return nil, err
@@ -405,6 +405,24 @@ func buildToolService(cfg config.Config, pol *policy.Policy, logger *audit.Logge
 	}
 	if github := buildGitHubClientFromEnv(); github != nil {
 		service = service.WithGitHub(github.WithOSSToken(os.Getenv(githubOSSTokenEnv)))
+	}
+	if externalBrain != nil {
+		for _, path := range []string{externalBrain.CredentialFile, externalBrain.Socket} {
+			for _, root := range pol.Roots() {
+				if path != "" && (pathsOverlap(path, root) || pathsOverlap(resolveRuntimePath(path), root)) {
+					return nil, errors.New("brain: external credential and socket paths must be outside repository roots")
+				}
+			}
+		}
+		provider, err := brainpkg.OpenExternalProvider(context.Background(), *externalBrain)
+		if err != nil {
+			return nil, err
+		}
+		if err := service.BindBrainProvider(provider, externalBrain.Access, externalBrain.Timeout); err != nil {
+			_ = provider.Close()
+			return nil, err
+		}
+		return service, nil
 	}
 	brainStore, err := buildBrainStore(brainRoot, pol.Roots(), filepath.Join(stateRoot, "brain", "console-node.key"))
 	if err != nil {

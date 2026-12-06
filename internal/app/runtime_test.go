@@ -17,7 +17,7 @@ import (
 func clearRuntimeEnv(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
-		tokenEnv, publicURLEnv, oauthPassphraseEnv, brainRootEnv, stateRootEnv,
+		tokenEnv, publicURLEnv, oauthPassphraseEnv, brainRootEnv, brainProviderEnv, stateRootEnv,
 		oauthClientStorePathEnv, oauthAccessStorePathEnv, oauthRefreshStorePathEnv,
 		observabilityModeEnv, observabilityPathEnv, observabilityMaxBytesEnv,
 		sandboxImageEnv,

@@ -1,7 +1,8 @@
 # Brain provider boundary
 
-Status: preparation only. Native Brain remains the default. The external adapter,
-interoperability tests, data movement, and production cutover are outside this phase.
+Native Brain remains the default. The external contract-v1 adapter and acceptance
+are covered by the [cutover runbook](../../docs/runbooks/external-brain-cutover.md).
+Availability of the adapter does not establish data migration or production activation.
 
 ## Native dependencies
 

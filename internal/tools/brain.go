@@ -111,7 +111,7 @@ func (b *brainBinding) safeError(err error, write bool) error {
 	if write && (errors.Is(err, brainpkg.ErrOutcomeUnknown) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
 		return brainpkg.ErrOutcomeUnknown
 	}
-	for _, safe := range []error{brainpkg.ErrConflict, brainpkg.ErrRejected, brainpkg.ErrUnsupported, context.DeadlineExceeded, context.Canceled} {
+	for _, safe := range []error{brainpkg.ErrConflict, brainpkg.ErrRejected, brainpkg.ErrUnsupported, brainpkg.ErrNotFound, brainpkg.ErrIndexPending, context.DeadlineExceeded, context.Canceled} {
 		if errors.Is(err, safe) {
 			return safe
 		}

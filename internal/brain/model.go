@@ -78,17 +78,35 @@ type Metadata struct {
 
 // Note is one validated source note plus derived trust/link state.
 type Note struct {
-	Metadata Metadata   `json:"metadata"`
-	Body     string     `json:"body"`
-	Trust    TrustLevel `json:"trust"`
-	Links    []string   `json:"links"`
-	Expired  bool       `json:"expired"`
+	Metadata Metadata         `json:"metadata"`
+	Body     string           `json:"body"`
+	Trust    TrustLevel       `json:"trust"`
+	Links    []string         `json:"links"`
+	Expired  bool             `json:"expired"`
+	Version  *ExternalVersion `json:"external_version,omitempty"`
 }
 
 // ReadResult is one validated note plus bounded backlinks.
 type ReadResult struct {
-	Note      Note     `json:"note"`
-	Backlinks []string `json:"backlinks"`
+	Note      Note               `json:"note"`
+	Backlinks []string           `json:"backlinks"`
+	Relations *ExternalRelations `json:"external_relations,omitempty"`
+}
+
+// ExternalVersion describes a saved remote revision and its independent index positions.
+type ExternalVersion struct {
+	Revision        int64  `json:"revision"`
+	Hash            string `json:"hash"`
+	LexicalRevision int64  `json:"lexical_revision"`
+	VectorRevision  int64  `json:"vector_revision"`
+	RequestID       string `json:"request_id,omitempty"`
+}
+
+type ExternalRelations struct {
+	Revision       int64    `json:"revision"`
+	BrokenLinks    []string `json:"broken_links"`
+	BacklinksTotal int      `json:"backlinks_total"`
+	BacklinksMore  bool     `json:"backlinks_more"`
 }
 
 // AgentDraft is the bounded public input used to construct a working note. Clients

@@ -23,10 +23,10 @@ Native Brain is the default provider and is enabled by setting its private root:
 MCP_DEVBOX_BRAIN_ROOT=/brain
 ```
 
-Leave `MCP_DEVBOX_BRAIN_PROVIDER` unset or set it to `native`. The external
-provider is not available yet. Its selection stops startup before opening the
-native volume. See the [provider boundary](../../specs/006-brain/provider-boundary.md)
-for the dependency map and the contract required before cutover.
+Leave `MCP_DEVBOX_BRAIN_PROVIDER` unset or set it to `native` to use this runbook.
+An explicitly selected external provider does not open the native volume. See
+the [provider boundary](../../specs/006-brain/provider-boundary.md) and the
+[external cutover runbook](external-brain-cutover.md).
 
 When the variable is unset or empty:
 
