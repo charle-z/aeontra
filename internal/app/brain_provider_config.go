@@ -10,11 +10,7 @@ import (
 	"time"
 
 	"github.com/charle-z/mcp-devbox/internal/brain"
-	"github.com/charle-z/mcp-devbox/internal/config"
 )
-
-const brainProviderEnv = config.BrainProviderEnv
-const externalBrainPrefix = config.BrainExternalEnvPrefix
 
 var errExternalBrainNotConfigured = errors.New("external Brain provider is not configured: adapter is not available")
 
@@ -41,7 +37,7 @@ func selectBrainProvider(getenv func(string) string) error {
 		}
 		return errExternalBrainNotConfigured
 	default:
-		return errors.New("MCP_DEVBOX_BRAIN_PROVIDER must be native or external")
+		return fmt.Errorf("%s must be native or external", brainProviderEnv)
 	}
 }
 

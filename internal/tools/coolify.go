@@ -361,7 +361,7 @@ func (s *PlatformCapability) CoolifySetEnv(app string, vars map[string]string, a
 	keys := make([]string, 0, len(vars))
 	for k := range vars {
 		if k == config.BrainProviderEnv || strings.HasPrefix(k, config.BrainExternalEnvPrefix) {
-			err := fmt.Errorf("Brain provider settings are operator-managed")
+			err := fmt.Errorf("brain provider settings are operator-managed")
 			sp.Finish(audit.Deny, "coolify_set_env brain provider settings", nil, err)
 			return "", err
 		}

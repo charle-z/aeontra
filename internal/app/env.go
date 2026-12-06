@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/charle-z/mcp-devbox/internal/buildinfo"
+	"github.com/charle-z/mcp-devbox/internal/config"
 )
 
 // tokenEnv is the preferred way to supply the HTTP bearer token (keeps it out of
@@ -14,6 +15,8 @@ const tokenEnv = "MCP_DEVBOX_TOKEN"
 // Env fallbacks for the test/allowlist commands so a containerized deploy (Coolify)
 // can configure them without baking flags into the image. A flag, when set, wins.
 const brainRootEnv = "MCP_DEVBOX_BRAIN_ROOT"
+const brainProviderEnv = config.BrainProviderEnv
+const externalBrainPrefix = config.BrainExternalEnvPrefix
 const assetLibraryEnv = "MCP_DEVBOX_ASSET_LIBRARY"
 const taskRootEnv = "MCP_DEVBOX_TASK_ROOT"
 const stateRootEnv = "MCP_DEVBOX_STATE_ROOT"
