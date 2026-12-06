@@ -114,9 +114,25 @@ const undici = require(root + 'undici');
 for (const name of ['Agent', 'EnvHttpProxyAgent', 'RetryAgent', 'fetch']) {
   assert.equal(typeof undici[name], 'function');
 }
-console.log('npm_runtime_modules=ready');
+const fs = require('node:fs');
+async function verifyTar() {
+  for (const parent of ['npm', 'node-gyp']) {
+    const base = '/usr/lib/node_modules/' + parent;
+    assert.equal(require(base + '/node_modules/tar/package.json').version, '8.1.3');
+    const tar = createRequire(base + '/package.json')('tar');
+    const fixture = fs.mkdtempSync('/tmp/tar-smoke-');
+    fs.writeFileSync(fixture + '/note.txt', 'tar smoke');
+    fs.mkdirSync(fixture + '/restored');
+    await tar.c({ cwd: fixture, file: fixture + '/note.tar' }, ['note.txt']);
+    await tar.x({ cwd: fixture + '/restored', file: fixture + '/note.tar' });
+    assert.equal(fs.readFileSync(fixture + '/restored/note.txt', 'utf8'), 'tar smoke');
+  }
+  console.log('npm_runtime_modules=ready');
+}
+verifyTar().catch(error => { console.error(error); process.exitCode = 1; });
 JAVASCRIPT
 apk info --installed 'zlib=1.4-r0'
+apk info --installed 'openssl-4.0-libcrypto=4.0.4-r0' 'openssl-4.0-libssl=4.0.4-r0'
 cc /workspace/zlib-smoke.c -lz -o /tmp/zlib-smoke
 /tmp/zlib-smoke
 (cd /workspace/git &&

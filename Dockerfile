@@ -61,6 +61,7 @@ COPY --from=build /usr/local/go /usr/local/go
 
 RUN apk upgrade --no-cache \
 	&& apk add --no-cache ca-certificates=20261020-r1 ca-certificates-bundle=20261020-r1 curl libbrotlicommon1=1.2.1-r4 libbrotlidec1=1.2.1-r4 libbrotlienc1=1.2.1-r4 libcurl-openssl4=8.23.0-r4 git libstdc++ nodejs-24=24.22.3-r2 glibc-2.44=2.44-r30 glibc-2.44-locale-posix=2.44-r30 ld-linux-2.44=2.44-r30 libcrypt1-2.44=2.44-r30 libssl3=3.6.5-r5 libcrypto3=3.6.5-r5 \
+	   openssl-4.0-libcrypto=4.0.4-r0 openssl-4.0-libssl=4.0.4-r0 \
 	&& test "$(node --version)" = v24.22.3 \
 	&& test "$(node -p process.versions.undici)" = 7.30.2 \
 	&& test ! -e /usr/local/lib/node_modules/npm \

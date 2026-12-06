@@ -25,7 +25,8 @@ LABEL org.opencontainers.image.title="Aeontra public site" \
 	org.opencontainers.image.source="https://github.com/charle-z/aeontra"
 
 RUN apk upgrade --no-cache \
-	&& apk add --no-cache ca-certificates=20261020-r1 ca-certificates-bundle=20261020-r1 curl libbrotlicommon1=1.2.1-r4 libbrotlidec1=1.2.1-r4 libbrotlienc1=1.2.1-r4 libcurl-openssl4=8.23.0-r4 glibc-2.44=2.44-r30 glibc-2.44-locale-posix=2.44-r30 ld-linux-2.44=2.44-r30 libcrypt1-2.44=2.44-r30 libssl3=3.6.5-r5 libcrypto3=3.6.5-r5 \
+    && apk add --no-cache ca-certificates=20261020-r1 ca-certificates-bundle=20261020-r1 curl libbrotlicommon1=1.2.1-r4 libbrotlidec1=1.2.1-r4 libbrotlienc1=1.2.1-r4 libcurl-openssl4=8.23.0-r4 glibc-2.44=2.44-r30 glibc-2.44-locale-posix=2.44-r30 ld-linux-2.44=2.44-r30 libcrypt1-2.44=2.44-r30 libssl3=3.6.5-r5 libcrypto3=3.6.5-r5 \
+       openssl-4.0-libcrypto=4.0.4-r0 openssl-4.0-libssl=4.0.4-r0 \
 	&& addgroup -S -g 10001 aeontra \
 	&& adduser -S -D -H -u 10001 -G aeontra aeontra \
 	&& (find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true)
