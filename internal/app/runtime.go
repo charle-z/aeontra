@@ -411,7 +411,10 @@ func buildToolService(cfg config.Config, pol *policy.Policy, logger *audit.Logge
 		return nil, err
 	}
 	if brainStore != nil {
-		service = service.WithBrainStore(brainStore)
+		if err := service.WithBrainStore(brainStore); err != nil {
+			_ = brainStore.Close()
+			return nil, err
+		}
 	}
 	return service, nil
 }

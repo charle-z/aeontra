@@ -129,6 +129,9 @@ func parseServeOptions(args []string, output io.Writer) (serveOptions, error) {
 	if err != nil {
 		return serveOptions{}, err
 	}
+	if err := selectBrainProvider(os.Getenv); err != nil {
+		return serveOptions{}, err
+	}
 	brainRoot, err := resolveBrainRoot(os.Getenv(brainRootEnv))
 	if err != nil {
 		return serveOptions{}, err

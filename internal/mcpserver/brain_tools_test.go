@@ -331,7 +331,9 @@ func newConfiguredBrainServer(t *testing.T) (*Server, *brainpkg.Store) {
 	if err := store.OpenIndex(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	service.WithBrainStore(store)
+	if err := service.WithBrainStore(store); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = service.BrainCapability.Close() })
 	return New(service), store
 }

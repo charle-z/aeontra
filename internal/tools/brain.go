@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/charle-z/mcp-devbox/internal/audit"
 	brainpkg "github.com/charle-z/mcp-devbox/internal/brain"
@@ -17,40 +20,68 @@ var ErrBrainNotConfigured = errors.New("brain is not configured")
 // BrainReadResult preserves the public alias while the domain owns its JSON shape.
 type BrainReadResult = brainpkg.ReadResult
 
-// BrainCapability owns the isolated Brain store. It shares the service audit and
+// BrainCapability owns one isolated Brain binding. It shares the service audit and
 // redaction core but never receives or mutates repository roots.
 type BrainCapability struct {
 	*serviceCore
-	mu    sync.RWMutex
-	store *brainpkg.Store
+	mu      sync.RWMutex
+	binding *brainBinding
+	closed  bool
 }
 
-func (c *BrainCapability) configureStore(store *brainpkg.Store) {
+type brainBinding struct {
+	provider brainpkg.Provider
+	access   brainpkg.Access
+	timeout  time.Duration
+}
+
+// BindBrainProvider fixes the startup selection. Reconfiguration requires a new
+// runtime; a call in flight can never be redirected to a different provider.
+func (c *BrainCapability) BindBrainProvider(provider brainpkg.Provider, access brainpkg.Access, timeout time.Duration) error {
+	if provider == nil || strings.TrimSpace(access.Scope) == "" || strings.TrimSpace(access.Principal) == "" || timeout < 0 {
+		return errors.New("brain: invalid provider binding")
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.store = store
+	if c.binding != nil || c.closed {
+		return errors.New("brain: provider binding cannot be changed on a running service")
+	}
+	c.binding = &brainBinding{provider: provider, access: access, timeout: timeout}
+	return nil
 }
 
-// Available reports only whether an isolated store was attached at startup.
+// Available reports only whether a provider was attached at startup.
 func (c *BrainCapability) Available() bool {
 	if c == nil {
 		return false
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.store != nil
+	return c.binding != nil
 }
 
-func (c *BrainCapability) acquire() (*brainpkg.Store, func(), error) {
+func (c *BrainCapability) acquire(ctx context.Context) (*brainBinding, context.Context, func(), error) {
 	if c == nil {
-		return nil, func() {}, ErrBrainNotConfigured
+		return nil, nil, nil, ErrBrainNotConfigured
 	}
 	c.mu.RLock()
-	if c.store == nil {
+	if c.binding == nil {
 		c.mu.RUnlock()
-		return nil, func() {}, ErrBrainNotConfigured
+		return nil, nil, nil, ErrBrainNotConfigured
 	}
-	return c.store, c.mu.RUnlock, nil
+	if ctx == nil {
+		c.mu.RUnlock()
+		return nil, nil, nil, errors.New("brain: context is required")
+	}
+	if ctx.Err() != nil {
+		c.mu.RUnlock()
+		return nil, nil, nil, ctx.Err()
+	}
+	if c.binding.timeout == 0 {
+		return c.binding, ctx, c.mu.RUnlock, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.binding.timeout)
+	return c.binding, ctx, func() { cancel(); c.mu.RUnlock() }, nil
 }
 
 func (c *BrainCapability) Close() error {
@@ -58,22 +89,48 @@ func (c *BrainCapability) Close() error {
 		return nil
 	}
 	c.mu.Lock()
-	store := c.store
-	c.store = nil
+	binding := c.binding
+	c.binding = nil
+	c.closed = true
 	c.mu.Unlock()
-	if store == nil {
+	if binding == nil {
 		return nil
 	}
-	return store.Close()
+	return binding.safeError(binding.provider.Close(), false)
+}
+
+// Provider failures may contain arbitrary private material. Only preserve
+// known classifications (or the native store's existing local diagnostics).
+func (b *brainBinding) safeError(err error, write bool) error {
+	if err == nil {
+		return nil
+	}
+	if _, native := b.provider.(*brainpkg.NativeProvider); native {
+		return err
+	}
+	if write && (errors.Is(err, brainpkg.ErrOutcomeUnknown) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+		return brainpkg.ErrOutcomeUnknown
+	}
+	for _, safe := range []error{brainpkg.ErrConflict, brainpkg.ErrRejected, brainpkg.ErrUnsupported, context.DeadlineExceeded, context.Canceled} {
+		if errors.Is(err, safe) {
+			return safe
+		}
+	}
+	if write {
+		return brainpkg.ErrOutcomeUnknown
+	}
+	return errors.New("brain: provider operation failed")
 }
 
 func finishBrainSpan(span *audit.Span, args string, err error) {
 	decision := audit.Allow
 	if err != nil {
 		decision = audit.Error
-		if errors.Is(err, ErrBrainNotConfigured) {
+		if errors.Is(err, ErrBrainNotConfigured) || errors.Is(err, brainpkg.ErrUnsupported) {
 			decision = audit.Deny
 		}
+		// The provider error and input content are never audit data.
+		err = errors.New("brain operation did not complete")
 	}
 	span.Finish(decision, args, nil, err)
 }
@@ -82,15 +139,19 @@ func finishBrainSpan(span *audit.Span, args string, err error) {
 func (c *BrainCapability) BrainSearch(ctx context.Context, query string, topK int) (results []brainpkg.SearchResult, err error) {
 	span := c.log.Start("brain_search")
 	defer func() { finishBrainSpan(span, fmt.Sprintf("top_k=%d", topK), err) }()
-	store, release, err := c.acquire()
+	binding, ctx, release, err := c.acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	results, err = store.Search(ctx, query, topK)
-	if err != nil {
-		return nil, err
+	if !binding.provider.Capabilities(binding.access).Search {
+		return nil, brainpkg.ErrUnsupported
 	}
+	results, err = binding.provider.Search(ctx, binding.access, query, topK)
+	if err != nil {
+		return nil, binding.safeError(err, false)
+	}
+	results = slices.Clone(results)
 	for index := range results {
 		results[index].Title = c.redact(results[index].Title)
 		results[index].Provenance = c.redact(results[index].Provenance)
@@ -103,26 +164,20 @@ func (c *BrainCapability) BrainSearch(ctx context.Context, query string, topK in
 func (c *BrainCapability) BrainRead(ctx context.Context, slug string) (result BrainReadResult, err error) {
 	span := c.log.Start("brain_read")
 	defer func() { finishBrainSpan(span, "note", err) }()
-	store, release, err := c.acquire()
+	binding, ctx, release, err := c.acquire(ctx)
 	if err != nil {
 		return BrainReadResult{}, err
 	}
 	defer release()
-	if ctx == nil {
-		return BrainReadResult{}, errors.New("brain: context is required")
+	if !binding.provider.Capabilities(binding.access).Read {
+		return BrainReadResult{}, brainpkg.ErrUnsupported
 	}
-	note, err := store.FindBySlug(slug)
+	result, err = binding.provider.Read(ctx, binding.access, slug)
 	if err != nil {
-		return BrainReadResult{}, err
+		return BrainReadResult{}, binding.safeError(err, false)
 	}
-	backlinks, err := store.Backlinks(ctx, slug)
-	if err != nil {
-		return BrainReadResult{}, err
-	}
-	note.Metadata.Title = c.redact(note.Metadata.Title)
-	note.Metadata.Provenance = c.redact(note.Metadata.Provenance)
-	note.Body = c.redact(note.Body)
-	return BrainReadResult{Note: note, Backlinks: backlinks}, nil
+	result.Note = c.redactBrainNote(result.Note)
+	return result, nil
 }
 
 // BrainWrite creates or updates only one working note. The draft body/provenance are
@@ -130,19 +185,37 @@ func (c *BrainCapability) BrainRead(ctx context.Context, slug string) (result Br
 func (c *BrainCapability) BrainWrite(ctx context.Context, draft brainpkg.AgentDraft) (note brainpkg.Note, err error) {
 	span := c.log.Start("brain_write")
 	defer func() { finishBrainSpan(span, "working note", err) }()
-	store, release, err := c.acquire()
+	receipt, err := c.writeBrain(ctx, draft)
+	return receipt.Note, err
+}
+
+func (c *BrainCapability) writeBrain(ctx context.Context, draft brainpkg.AgentDraft) (brainpkg.WriteReceipt, error) {
+	binding, ctx, release, err := c.acquire(ctx)
 	if err != nil {
-		return brainpkg.Note{}, err
+		return brainpkg.WriteReceipt{}, err
 	}
 	defer release()
-	note, err = store.WriteAgent(ctx, draft)
-	if err != nil {
-		return brainpkg.Note{}, err
+	if !binding.provider.Capabilities(binding.access).Write {
+		return brainpkg.WriteReceipt{}, brainpkg.ErrUnsupported
 	}
+	receipt, err := binding.provider.Write(ctx, binding.access, draft)
+	if err != nil {
+		return brainpkg.WriteReceipt{}, binding.safeError(err, true)
+	}
+	if !receipt.Saved || receipt.Note.Metadata.Slug != draft.Slug || receipt.Note.Trust != brainpkg.TrustWorking {
+		return brainpkg.WriteReceipt{}, brainpkg.ErrOutcomeUnknown
+	}
+	receipt.Note = c.redactBrainNote(receipt.Note)
+	return receipt, nil
+}
+
+func (c *BrainCapability) redactBrainNote(note brainpkg.Note) brainpkg.Note {
 	note.Metadata.Title = c.redact(note.Metadata.Title)
 	note.Metadata.Provenance = c.redact(note.Metadata.Provenance)
+	note.Metadata.ConsoleLabel = c.redact(note.Metadata.ConsoleLabel)
+	note.Metadata.ConsoleSummary = c.redact(note.Metadata.ConsoleSummary)
 	note.Body = c.redact(note.Body)
-	return note, nil
+	return note
 }
 
 // BrainIndex returns status or performs one serialized full reindex.
@@ -150,7 +223,7 @@ func (c *BrainCapability) BrainIndex(ctx context.Context, action string) (status
 	span := c.log.Start("brain_index")
 	auditAction := "invalid"
 	defer func() { finishBrainSpan(span, "action="+auditAction, err) }()
-	store, release, err := c.acquire()
+	binding, ctx, release, err := c.acquire(ctx)
 	if err != nil {
 		return brainpkg.IndexStatus{}, err
 	}
@@ -158,13 +231,24 @@ func (c *BrainCapability) BrainIndex(ctx context.Context, action string) (status
 	switch action {
 	case "status":
 		auditAction = "status"
-		return store.IndexStatus(ctx)
+		if !binding.provider.Capabilities(binding.access).Status {
+			return brainpkg.IndexStatus{}, brainpkg.ErrUnsupported
+		}
+		status, err = binding.provider.Status(ctx, binding.access)
 	case "reindex":
 		auditAction = "reindex"
-		return store.Reindex(ctx)
+		provider, ok := binding.provider.(brainpkg.ReindexProvider)
+		if !ok {
+			return brainpkg.IndexStatus{}, brainpkg.ErrUnsupported
+		}
+		status, err = provider.Reindex(ctx, binding.access)
 	default:
 		return brainpkg.IndexStatus{}, errors.New("brain index action is invalid")
 	}
+	if err != nil {
+		return brainpkg.IndexStatus{}, binding.safeError(err, false)
+	}
+	return status, nil
 }
 
 // BrainConsoleSnapshot returns aggregate cache state and an opaque bounded graph.
@@ -172,29 +256,38 @@ func (c *BrainCapability) BrainIndex(ctx context.Context, action string) (status
 func (c *BrainCapability) BrainConsoleSnapshot(ctx context.Context) (snapshot brainpkg.ConsoleSnapshot, err error) {
 	span := c.log.Start("brain_console_snapshot")
 	defer func() { finishBrainSpan(span, "aggregate graph", err) }()
-	store, release, err := c.acquire()
+	binding, ctx, release, err := c.acquire(ctx)
 	if err != nil {
 		return brainpkg.ConsoleSnapshot{}, err
 	}
 	defer release()
-	if ctx == nil {
-		return brainpkg.ConsoleSnapshot{}, errors.New("brain: context is required")
+	provider, ok := binding.provider.(brainpkg.ConsoleProvider)
+	if !ok {
+		return brainpkg.ConsoleSnapshot{}, brainpkg.ErrUnsupported
 	}
-	return store.ConsoleSnapshot(ctx)
+	snapshot, err = provider.ConsoleSnapshot(ctx, binding.access)
+	if err != nil {
+		return brainpkg.ConsoleSnapshot{}, binding.safeError(err, false)
+	}
+	return snapshot, nil
 }
 
 // BrainContext returns the bounded one-line-per-note digest, never note bodies.
 func (c *BrainCapability) BrainContext(ctx context.Context, limit int) (digest string, err error) {
 	span := c.log.Start("brain_context")
 	defer func() { finishBrainSpan(span, fmt.Sprintf("limit=%d", limit), err) }()
-	store, release, err := c.acquire()
+	binding, ctx, release, err := c.acquire(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer release()
-	digest, err = store.ContextDigest(ctx, limit)
+	provider, ok := binding.provider.(brainpkg.ContextProvider)
+	if !ok || !binding.provider.Capabilities(binding.access).Read {
+		return "", brainpkg.ErrUnsupported
+	}
+	digest, err = provider.Context(ctx, binding.access, limit)
 	if err != nil {
-		return "", err
+		return "", binding.safeError(err, false)
 	}
 	return c.redact(digest), nil
 }

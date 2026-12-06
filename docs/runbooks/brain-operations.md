@@ -17,15 +17,20 @@ mandatory; no console or OAuth change is authorized during those operations.
 
 ## Runtime configuration
 
-Brain is controlled by one optional environment variable:
+Native Brain is the default provider and is enabled by setting its private root:
 
 ```text
 MCP_DEVBOX_BRAIN_ROOT=/brain
 ```
 
+Leave `MCP_DEVBOX_BRAIN_PROVIDER` unset or set it to `native`. The external
+provider is not available yet. Its selection stops startup before opening the
+native volume. See the [provider boundary](../../specs/006-brain/provider-boundary.md)
+for the dependency map and the contract required before cutover.
+
 When the variable is unset or empty:
 
-- all 67 tools remain registered so the catalog is deterministic;
+- the tool catalog stays unchanged;
 - the five `brain_*` tools fail with `brain is not configured`;
 - no Brain directory, Git repository, or SQLite file is created.
 

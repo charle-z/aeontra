@@ -42,7 +42,9 @@ func TestRuntimeCloseClosesAttachedBrainCapability(t *testing.T) {
 	if err := store.OpenIndex(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	runtime.Service.WithBrainStore(store)
+	if err := runtime.Service.WithBrainStore(store); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := runtime.Close(); err != nil {
 		t.Fatal(err)

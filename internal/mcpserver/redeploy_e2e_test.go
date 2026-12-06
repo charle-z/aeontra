@@ -47,7 +47,10 @@ func newRedeployBrainServer(t *testing.T, repoRoot, brainRoot string, now time.T
 	if err := store.OpenIndex(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	service := tools.NewService(pol, audit.New(&bytes.Buffer{}), pol.Roots()[0]).WithBrainStore(store)
+	service := tools.NewService(pol, audit.New(&bytes.Buffer{}), pol.Roots()[0])
+	if err := service.WithBrainStore(store); err != nil {
+		t.Fatal(err)
+	}
 	return New(service), service, store
 }
 
